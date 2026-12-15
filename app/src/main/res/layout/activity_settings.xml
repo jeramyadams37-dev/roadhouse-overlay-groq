@@ -92,6 +92,44 @@
             android:text="@string/settings_voice_label" />
 
         <Switch
+            android:id="@+id/switch_offline_voice"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="Offline voice first (sherpa-onnx, cloud fallback)" />
+
+        <TextView
+            android:id="@+id/text_model_status"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Offline voice model: checking…" />
+
+        <Button
+            android:id="@+id/btn_download_model"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Download offline voice model (~44 MB)" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="Voice dictionary (one per line: heard = Correct)"
+            android:textStyle="bold" />
+
+        <EditText
+            android:id="@+id/input_dictionary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:gravity="top"
+            android:hint="auto hustle = AutoHustle"
+            android:inputType="textMultiLine"
+            android:minLines="3" />
+
+        <Switch
             android:id="@+id/switch_speak_offers"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

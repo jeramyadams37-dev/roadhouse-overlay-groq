@@ -38,6 +38,9 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var tipCount: TextView
     private lateinit var speakSwitch: Switch
     private lateinit var acceptTapSwitch: Switch
+    private lateinit var offlineVoiceSwitch: Switch
+    private lateinit var dictionaryInput: EditText
+    private lateinit var modelStatus: TextView
 
     private val callPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
@@ -86,6 +89,13 @@ class SettingsActivity : AppCompatActivity() {
         speakSwitch.isChecked = Prefs.isSpeakNewOffers(this)
         acceptTapSwitch = findViewById(R.id.switch_accept_tap)
         acceptTapSwitch.isChecked = Prefs.isAcceptTapLogging(this)
+        offlineVoiceSwitch = findViewById(R.id.switch_offline_voice)
+        offlineVoiceSwitch.isChecked = Prefs.isOfflineVoiceEnabled(this)
+        dictionaryInput = findViewById(R.id.input_dictionary)
+        dictionaryInput.setText(Prefs.getVoiceDictionary(this))
+        modelStatus = findViewById(R.id.text_model_status)
+        refreshModelStatus()
+        findViewById<Button>(R.id.btn_download_model).setOnClickListener { downloadModel() }
 
         keyInput.setText(Prefs.getApiKey(this))
         floorInput.setText("%.2f".format(Prefs.getFloor(this)))
@@ -163,6 +173,34 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    private fun refreshModelStatus() {
+        modelStatus.text = if (SherpaModelManager.isReady(this))
+            "Offline voice model: ready (works without signal)"
+        else
+            "Offline voice model: not downloaded yet — cloud voice until it is"
+    }
+
+    private fun downloadModel() {
+        if (SherpaModelManager.isReady(this)) {
+            Toast.makeText(this, "Model already downloaded.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        modelStatus.text = "Downloading offline voice model…"
+        kotlin.concurrent.thread(name = "sherpa-model-download") {
+            val ok = SherpaModelManager.download(this) { name, pct ->
+                runOnUiThread { modelStatus.text = "Downloading $name: $pct%" }
+            }
+            runOnUiThread {
+                refreshModelStatus()
+                Toast.makeText(
+                    this,
+                    if (ok) "Offline voice ready." else "Download didn't finish — check signal and retry.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
     private fun refreshCounts() {
         logCount.text = getString(R.string.log_count, DeliveryLog.count(this))
         offerCount.text = getString(R.string.offer_count, OfferMemory.count(this))
@@ -220,6 +258,8 @@ class SettingsActivity : AppCompatActivity() {
         Prefs.setVoiceEnabled(this, voiceSwitch.isChecked)
         Prefs.setSpeakNewOffers(this, speakSwitch.isChecked)
         Prefs.setAcceptTapLogging(this, acceptTapSwitch.isChecked)
+        Prefs.setOfflineVoiceEnabled(this, offlineVoiceSwitch.isChecked)
+        Prefs.setVoiceDictionary(this, dictionaryInput.text.toString())
         if (OverlayService.isRunning) {
             ScreenReaderService.setSpeakOffers(speakSwitch.isChecked)
             ScreenReaderService.setAcceptTapLogging(acceptTapSwitch.isChecked)

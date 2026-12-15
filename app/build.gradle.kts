@@ -11,8 +11,11 @@ android {
         applicationId = "com.atothei.roadhouse.overlay.groq"
         minSdk = 26
         targetSdk = 36
-        versionCode = 8
+        versionCode = 9
         versionName = "1.0"
+        // Moto G 2025 is arm64; shipping one ABI keeps the sherpa-onnx
+        // native libs from bloating the APK with x86/arm32 copies.
+        ndk { abiFilters += listOf("arm64-v8a") }
     }
 
     // Explicit debug signing. The first CI build produced an APK with no
@@ -69,4 +72,8 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:1.3.4")
     implementation("androidx.camera:camera-video:1.3.4")
     implementation("androidx.camera:camera-view:1.3.4")
+    // On-device streaming ASR (offline voice). Model downloads on first
+    // run (~44 MB to app storage), not bundled in the APK.
+    implementation("com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v1.13.5")
+    testImplementation("junit:junit:4.13.2")
 }

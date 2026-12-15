@@ -36,6 +36,8 @@ object Prefs {
     private const val KEY_BREAK_SCHEDULED_DATE = "break_scheduled_date"
     private const val KEY_HOME_NAV_ACTIVE = "home_nav_active"
     private const val KEY_ODOMETER_END_ASKED_DATE = "odometer_end_asked_date"
+    private const val KEY_OFFLINE_VOICE = "offline_voice_enabled"
+    private const val KEY_VOICE_DICTIONARY = "voice_dictionary"
 
     const val DEFAULT_FLOOR = 1.00
     const val DEFAULT_MPG = 25.0
@@ -217,6 +219,23 @@ object Prefs {
 
     fun setOdometerEndAskedDate(context: Context, date: String) {
         prefs(context).edit().putString(KEY_ODOMETER_END_ASKED_DATE, date).apply()
+    }
+
+    /** Offline (sherpa-onnx) voice first, cloud fallback. ON by default;
+     *  until the model downloads, voice simply uses cloud as before. */
+    fun isOfflineVoiceEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_OFFLINE_VOICE, true)
+
+    fun setOfflineVoiceEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_OFFLINE_VOICE, enabled).apply()
+    }
+
+    /** User dictionary lines, "heard = Correct", one per line. */
+    fun getVoiceDictionary(context: Context): String =
+        prefs(context).getString(KEY_VOICE_DICTIONARY, "") ?: ""
+
+    fun setVoiceDictionary(context: Context, raw: String) {
+        prefs(context).edit().putString(KEY_VOICE_DICTIONARY, raw).apply()
     }
 
     fun setOverlaySize(context: Context, size: String) {
