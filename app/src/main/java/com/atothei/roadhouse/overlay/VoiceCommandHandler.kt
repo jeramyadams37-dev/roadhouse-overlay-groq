@@ -609,7 +609,15 @@ class VoiceCommandHandler(private val context: Context) {
         // Existing non-app commands that start with start/open keep theirs.
         if (listOf("shift", "recording", "video", "journal", "timer", "preshift", "pre shift")
                 .any { name.contains(it) }) return false
-        return lower.contains("open ") || lower.contains("launch ") || lower.startsWith("start ")
+        if (lower.contains("open ") || lower.contains("launch ") || lower.startsWith("start ")) {
+            return true
+        }
+        // Clipped verb: "open facebook" heard as "d face book" — short
+        // utterance naming a known/installed app. Built-in handling, so
+        // it never falls through to Groq.
+        return AppSwitcher.clippedOpenAppName(
+            lower, AppSwitcher.installedLabels(context)
+        ) != null
     }
 
     private fun isPlaceSearch(lower: String) = PlaceSearch.kindFor(lower) != null

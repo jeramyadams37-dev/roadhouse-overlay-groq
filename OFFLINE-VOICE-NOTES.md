@@ -84,3 +84,23 @@ arm64-only, v9, junit), settings.gradle.kts (jitpack repo),
   listening; stops on command, error, tap-to-stop, or service stop.
 - Bubble only: launcher icon unchanged; notification small icon
   stays the ic_mic silhouette (Android requires a flat silhouette).
+
+- Compile fix Dec 15: EndpointConfig takes EndpointRule objects
+  (rule1/rule2/rule3), not flat floats. Values unchanged:
+  8s no-speech, 1.5s trailing silence, 30s max utterance.
+
+## v11 addendum (Dec 15, "open facebook" heard as "D FACE BOOK")
+- Root cause: clipped verb left no "open " for isOpenApp, so the
+  command fell through to Groq (which then hit a Helium DNS error).
+- Dictionary seeds added: face book/face-book, you tube, whats app,
+  tick tock/tik tok, snap chat, insta gram (+ joined forms).
+- AppSwitcher.clippedOpenAppName: short utterance (<=4 words) naming
+  a known/installed app with clipped-verb/junk prefix ("d facebook",
+  "pen face book", "op doordash") or bare name/"facebook please"
+  opens the app. Matching is space/punctuation-insensitive.
+  Guards: questions, >4 words, casual prefixes ("my facebook"),
+  and shift/recording/journal/timer commands never launch apps.
+- Package aliases: Facebook/Messenger/Instagram/WhatsApp/TikTok/
+  Snapchat/YouTube. Installed labels cached.
+- versionCode 11 / 1.0.11. Tests: +6 JUnit (ClippedOpenAppTest),
+  node mirror 24/24.

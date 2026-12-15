@@ -141,3 +141,50 @@ class BubbleDragTest {
             BubbleDragLogic.snap(950, -50, 180, 1080, 2400))
     }
 }
+
+class ClippedOpenAppTest {
+    @org.junit.Test fun splitAppNamesCleaned() {
+        assertEquals("open Facebook", VoiceDictionary.clean("open face book", ""))
+        assertEquals("d Facebook", VoiceDictionary.clean("d face book", ""))
+        assertEquals("open YouTube", VoiceDictionary.clean("open you tube", ""))
+        assertEquals("open WhatsApp", VoiceDictionary.clean("open whats app", ""))
+        assertEquals("open TikTok", VoiceDictionary.clean("open tick tock", ""))
+        assertEquals("open Snapchat", VoiceDictionary.clean("open snap chat", ""))
+    }
+
+    @org.junit.Test fun clippedVerbStillOpens() {
+        assertEquals("Facebook", AppSwitcher.clippedOpenAppName("d face book"))
+        assertEquals("Facebook", AppSwitcher.clippedOpenAppName("d facebook"))
+        assertEquals("Facebook", AppSwitcher.clippedOpenAppName("pen facebook"))
+        assertEquals("Facebook", AppSwitcher.clippedOpenAppName("op facebook"))
+        assertEquals("DoorDash", AppSwitcher.clippedOpenAppName("d door dash"))
+        assertEquals("Facebook", AppSwitcher.clippedOpenAppName("facebook"))
+        assertEquals("Facebook", AppSwitcher.clippedOpenAppName("facebook please"))
+        assertEquals("facebook", AppSwitcher.spokenAppName("d face book"))
+        assertEquals("TikTok", AppSwitcher.clippedOpenAppName("op tick tock"))
+    }
+
+    @org.junit.Test fun installedLabelClipped() =
+        assertEquals("Cash App",
+            AppSwitcher.clippedOpenAppName("d cash app", listOf("Cash App")))
+
+    @org.junit.Test fun casualMentionsDoNotOpen() {
+        org.junit.Assert.assertNull(AppSwitcher.clippedOpenAppName("my facebook"))
+        org.junit.Assert.assertNull(
+            AppSwitcher.clippedOpenAppName("i saw it on facebook yesterday"))
+        org.junit.Assert.assertNull(
+            AppSwitcher.clippedOpenAppName("check facebook for me please now"))
+    }
+
+    @org.junit.Test fun questionsAndCommandsKeepPriority() {
+        org.junit.Assert.assertNull(AppSwitcher.clippedOpenAppName("what is facebook"))
+        org.junit.Assert.assertNull(AppSwitcher.clippedOpenAppName("how is facebook?"))
+        org.junit.Assert.assertNull(AppSwitcher.clippedOpenAppName("start my shift"))
+        org.junit.Assert.assertNull(AppSwitcher.clippedOpenAppName("start recording"))
+    }
+
+    @org.junit.Test fun faceBookMatchesFacebookLabel() =
+        assertEquals("com.facebook.katana",
+            AppSwitcher.bestMatch("face book",
+                listOf("com.facebook.katana" to "Facebook"))?.first)
+}
