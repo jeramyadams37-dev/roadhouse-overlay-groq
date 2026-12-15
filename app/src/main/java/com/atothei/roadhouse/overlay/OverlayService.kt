@@ -1,5 +1,8 @@
 package com.atothei.roadhouse.overlay
 
+import android.animation.ObjectAnimator
+import android.animation.PropertyValuesHolder
+import android.animation.ValueAnimator
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -20,16 +23,19 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.ImageButton
+import android.widget.ImageView
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import org.json.JSONArray
 import org.json.JSONObject
-import kotlin.math.abs
 
 /**
  * Foreground service that owns the floating mic button and the answer card.
  * - Tap the button: start a voice listening session.
  * - Long-press the button: instant offer check, no talking needed.
- * - Drag the button: move it anywhere on screen.
+ * - Drag the button: move it; it snaps to the nearest edge and the
+ *   spot is remembered. Drag it onto the X that appears at the bottom
+ *   to remove the overlay (relaunch from the app to bring it back).
  * The answer card is a WebView (file:///android_asset/overlay.html) with the
  * RoadHouse JS bridge; it is focusable while shown so its buttons work, and
  * non-focusable while hidden so the delivery app underneath stays usable.
@@ -67,6 +73,8 @@ class OverlayService : Service(), VoiceManager.Listener, VoiceCommandHandler.Out
     private var cardView: WebView? = null
     private var cardParams: WindowManager.LayoutParams? = null
     private var cardReady = false
+    private var removeTargetView: View? = null
+    private var bubblePulse: ObjectAnimator? = null
     private var pendingCard: Triple<String, String, List<String>>? = null
     private lateinit var voice: VoiceManager
     private lateinit var commands: VoiceCommandHandler
@@ -134,6 +142,8 @@ class OverlayService : Service(), VoiceManager.Listener, VoiceCommandHandler.Out
         ScreenReaderService.onAcceptTapLogged = null
         ScreenReaderService.setSpeakOffers(false)
         ScreenReaderService.setAcceptTapLogging(false)
+        bubblePulse?.cancel()
+        bubblePulse = null
         removeViews()
         voice.destroy()
         isRunning = false
@@ -185,9 +195,13 @@ class OverlayService : Service(), VoiceManager.Listener, VoiceCommandHandler.Out
     private fun addFloatingButton() {
         val size = buttonSizePx()
         val button = ImageButton(this).apply {
-            setImageResource(R.drawable.ic_mic)
+            // Chrome CB mic badge (Jeramy's pick, Option 12): the PNG is
+            // already a circular badge, so no amber disc behind it.
+            setImageResource(R.drawable.ic_bubble_cb)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setPadding(0, 0, 0, 0)
+            background = null
             contentDescription = getString(R.string.overlay_button_description)
-            setBackgroundResource(R.drawable.bg_fab)
             setOnClickListener { onMicTapped() }
             setOnLongClickListener {
                 commands.handle("check this offer")
@@ -201,8 +215,19 @@ class OverlayService : Service(), VoiceManager.Listener, VoiceCommandHandler.Out
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = resources.displayMetrics.widthPixels - size - 32
-            y = resources.displayMetrics.heightPixels / 3
+            val savedX = Prefs.getBubbleX(this@OverlayService)
+            val savedY = Prefs.getBubbleY(this@OverlayService)
+            if (savedX >= 0 && savedY >= 0) {
+                val (sx, sy) = BubbleDragLogic.snap(
+                    savedX, savedY, size,
+                    resources.displayMetrics.widthPixels,
+                    resources.displayMetrics.heightPixels
+                )
+                x = sx; y = sy
+            } else {
+                x = resources.displayMetrics.widthPixels - size - 32
+                y = resources.displayMetrics.heightPixels / 3
+            }
         }
         makeDraggable(button, params)
         buttonView = button
@@ -211,13 +236,15 @@ class OverlayService : Service(), VoiceManager.Listener, VoiceCommandHandler.Out
     }
 
     /**
-     * Drag to move; a tap (under 10px of movement) still fires the click.
-     * The touch listener must return false on ACTION_UP for a tap, or the
-     * View never sees the UP and performClick() never runs — that was the
-     * bug: taps did nothing (no listening) while a lingering tap tripped
-     * the long-press offer check instead. UP is consumed only after a real
-     * drag, so dragging never fires a click; a drag also cancels any
-     * pending long-press so a slow drag can't trigger the offer check.
+     * Drag to move; a tap (under the movement threshold) still fires the
+     * click, and a stationary long-press still runs the offer check.
+     * While dragging, an X remove target shows at bottom center:
+     * release over it to stop the overlay; release anywhere else and
+     * the bubble snaps to the nearest edge and saves its spot.
+     * The touch listener must return false on ACTION_UP for a tap, or
+     * the View never sees the UP and performClick() never runs. UP is
+     * consumed only after a real drag, so dragging never fires a
+     * click; a drag also cancels any pending long-press.
      */
     private fun makeDraggable(view: View, params: WindowManager.LayoutParams) {
         var downX = 0f
@@ -238,18 +265,34 @@ class OverlayService : Service(), VoiceManager.Listener, VoiceCommandHandler.Out
                 MotionEvent.ACTION_MOVE -> {
                     val dx = (event.rawX - downX).toInt()
                     val dy = (event.rawY - downY).toInt()
-                    if (abs(dx) > 10 || abs(dy) > 10) moved = true
-                    if (moved) {
+                    if (!moved && BubbleDragLogic.isDrag(dx, dy)) {
+                        moved = true
                         view.cancelLongPress()
+                        showRemoveTarget()
+                    }
+                    if (moved) {
                         params.x = startX + dx
                         params.y = startY + dy
                         windowManager.updateViewLayout(view, params)
+                        updateRemoveTargetHighlight(params)
                     }
                     true
                 }
                 MotionEvent.ACTION_UP -> {
+                    if (moved) {
+                        val dismiss = isBubbleOverRemoveTarget(params)
+                        hideRemoveTarget()
+                        if (dismiss) dismissOverlay() else snapBubble(view, params)
+                    }
                     // Consume UP only after a drag (suppresses the click);
                     // on a tap let it through so performClick() fires.
+                    moved
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    if (moved) {
+                        hideRemoveTarget()
+                        snapBubble(view, params)
+                    }
                     moved
                 }
                 else -> false
@@ -257,9 +300,128 @@ class OverlayService : Service(), VoiceManager.Listener, VoiceCommandHandler.Out
         }
     }
 
+    private fun removeTargetSizePx(): Int = TypedValue.applyDimension(
+        TypedValue.COMPLEX_UNIT_DIP, 72f, resources.displayMetrics
+    ).toInt()
+
+    private fun removeTargetCenter(): Pair<Float, Float> {
+        val dm = resources.displayMetrics
+        val margin = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP, 48f, dm
+        )
+        return dm.widthPixels / 2f to (dm.heightPixels - margin - removeTargetSizePx() / 2f)
+    }
+
+    private fun showRemoveTarget() {
+        if (removeTargetView != null) return
+        val size = removeTargetSizePx()
+        val target = ImageView(this).apply {
+            setImageResource(R.drawable.ic_close)
+            setBackgroundResource(R.drawable.bg_remove_target)
+            val pad = size / 5
+            setPadding(pad, pad, pad, pad)
+            contentDescription = "Remove overlay"
+        }
+        val margin = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP, 48f, resources.displayMetrics
+        ).toInt()
+        val params = WindowManager.LayoutParams(
+            size, size,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            y = margin
+        }
+        removeTargetView = target
+        try {
+            windowManager.addView(target, params)
+        } catch (e: Exception) {
+            removeTargetView = null
+        }
+    }
+
+    private fun hideRemoveTarget() {
+        try {
+            removeTargetView?.let { windowManager.removeView(it) }
+        } catch (e: Exception) {
+        }
+        removeTargetView = null
+    }
+
+    private fun isBubbleOverRemoveTarget(params: WindowManager.LayoutParams): Boolean {
+        val (tx, ty) = removeTargetCenter()
+        return BubbleDragLogic.isOverRemoveTarget(
+            params.x + params.width / 2f, params.y + params.height / 2f, params.width,
+            tx, ty, removeTargetSizePx()
+        )
+    }
+
+    private fun updateRemoveTargetHighlight(params: WindowManager.LayoutParams) {
+        val target = removeTargetView ?: return
+        val hot = isBubbleOverRemoveTarget(params)
+        target.setBackgroundResource(
+            if (hot) R.drawable.bg_remove_target_hot else R.drawable.bg_remove_target
+        )
+        val scale = if (hot) 1.3f else 1f
+        target.scaleX = scale
+        target.scaleY = scale
+    }
+
+    private fun snapBubble(view: View, params: WindowManager.LayoutParams) {
+        val dm = resources.displayMetrics
+        val (sx, sy) = BubbleDragLogic.snap(
+            params.x, params.y, params.width, dm.widthPixels, dm.heightPixels
+        )
+        params.x = sx
+        params.y = sy
+        try {
+            windowManager.updateViewLayout(view, params)
+        } catch (e: Exception) {
+        }
+        Prefs.setBubblePosition(this, sx, sy)
+    }
+
+    /** Dragged onto the X: stop the overlay. Way back: open the app
+     *  and tap Start overlay (MainActivity), same as the Stop button. */
+    private fun dismissOverlay() {
+        Toast.makeText(
+            this, "Overlay removed — open RoadHouse Overlay to bring it back",
+            Toast.LENGTH_LONG
+        ).show()
+        speak("Overlay off. Open RoadHouse Overlay to bring it back.")
+        // Give the spoken line a moment before the service (and TTS) dies.
+        mainHandler.postDelayed({ stopSelf() }, 1400)
+    }
+
+    /** Listening feedback on the bubble itself: gentle scale pulse. */
+    private fun setBubbleListening(listening: Boolean) {
+        val button = buttonView ?: return
+        bubblePulse?.cancel()
+        bubblePulse = null
+        if (listening) {
+            bubblePulse = ObjectAnimator.ofPropertyValuesHolder(
+                button,
+                PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.12f),
+                PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 1.12f)
+            ).apply {
+                duration = 550
+                repeatMode = ValueAnimator.REVERSE
+                repeatCount = ValueAnimator.INFINITE
+                start()
+            }
+        } else {
+            button.scaleX = 1f
+            button.scaleY = 1f
+        }
+    }
+
     private fun onMicTapped() {
         if (voice.isListening) {
             voice.stopListening()
+            setBubbleListening(false)
             return
         }
         startListening()
@@ -350,6 +512,7 @@ class OverlayService : Service(), VoiceManager.Listener, VoiceCommandHandler.Out
     }
 
     private fun removeViews() {
+        hideRemoveTarget()
         try {
             buttonView?.let { windowManager.removeView(it) }
         } catch (e: Exception) {
@@ -379,6 +542,7 @@ class OverlayService : Service(), VoiceManager.Listener, VoiceCommandHandler.Out
                 return@post
             }
             if (showListeningCard) showCard("Listening…", "Speak your command…", listOf("hide"))
+            setBubbleListening(true)
             voice.startListening()
         }
     }
@@ -395,7 +559,10 @@ class OverlayService : Service(), VoiceManager.Listener, VoiceCommandHandler.Out
     }
 
     override fun onCommand(text: String) {
-        mainHandler.post { commands.handle(text) }
+        mainHandler.post {
+            setBubbleListening(false)
+            commands.handle(text)
+        }
     }
 
     override fun onPartial(text: String) {
@@ -408,6 +575,7 @@ class OverlayService : Service(), VoiceManager.Listener, VoiceCommandHandler.Out
 
     override fun onListenError(message: String) {
         mainHandler.post {
+            setBubbleListening(false)
             speak(message)
             showCard("Couldn't hear you", message, listOf("hide"))
         }

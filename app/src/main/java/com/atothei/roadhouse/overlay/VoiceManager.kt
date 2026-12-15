@@ -44,6 +44,13 @@ class VoiceManager(private val context: Context) {
     private var sherpa: SherpaEngine? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     @Volatile private var modelDownloading = false
+    init {
+        // Prewarm offline model so first mic tap captures instantly.
+        if (SherpaModelManager.isReady(context) && Prefs.isOfflineVoiceEnabled(context)) {
+            sherpa = SherpaEngine(context.applicationContext).also { it.prewarm() }
+        }
+    }
+
     private var tts: TextToSpeech? = null
     private var ttsReady = false
 
@@ -175,6 +182,7 @@ class VoiceManager(private val context: Context) {
             }
         }
         isListening = true
+        listener?.onPartial("Listening…")
         engine.start()
         if (!engine.isListening && isListening) {
             // Engine refused synchronously; onError already routed fallback.
@@ -199,6 +207,10 @@ class VoiceManager(private val context: Context) {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                // Don't cut him off mid-sentence on the cloud path either.
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1200)
             }
             val sr = SpeechRecognizer.createSpeechRecognizer(context.applicationContext)
             recognizer = sr

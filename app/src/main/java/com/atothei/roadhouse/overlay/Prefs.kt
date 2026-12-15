@@ -38,6 +38,8 @@ object Prefs {
     private const val KEY_ODOMETER_END_ASKED_DATE = "odometer_end_asked_date"
     private const val KEY_OFFLINE_VOICE = "offline_voice_enabled"
     private const val KEY_VOICE_DICTIONARY = "voice_dictionary"
+    private const val KEY_BUBBLE_X = "bubble_x"
+    private const val KEY_BUBBLE_Y = "bubble_y"
 
     const val DEFAULT_FLOOR = 1.00
     const val DEFAULT_MPG = 25.0
@@ -236,6 +238,14 @@ object Prefs {
 
     fun setVoiceDictionary(context: Context, raw: String) {
         prefs(context).edit().putString(KEY_VOICE_DICTIONARY, raw).apply()
+    }
+
+    /** Saved floating-bubble position; -1 = never moved (use default). */
+    fun getBubbleX(context: Context): Int = prefs(context).getInt(KEY_BUBBLE_X, -1)
+    fun getBubbleY(context: Context): Int = prefs(context).getInt(KEY_BUBBLE_Y, -1)
+
+    fun setBubblePosition(context: Context, x: Int, y: Int) {
+        prefs(context).edit().putInt(KEY_BUBBLE_X, x).putInt(KEY_BUBBLE_Y, y).apply()
     }
 
     fun setOverlaySize(context: Context, size: String) {

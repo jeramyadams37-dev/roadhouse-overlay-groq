@@ -54,3 +54,90 @@ class VoiceLogicTest {
         assertEquals("cloud", VoiceFallback.firstEngine(modelReady = true, offlineEnabled = false))
     }
 }
+
+class VoiceEndpointTest {
+    @org.junit.Test fun midSentencePauseDoesNotFinalize() =
+        org.junit.Assert.assertFalse(
+            VoiceEndpoint.shouldFinalize(4000, 900, heardSpeech = true, hasText = true))
+
+    @org.junit.Test fun longSilenceFinalizes() =
+        org.junit.Assert.assertTrue(
+            VoiceEndpoint.shouldFinalize(4000, 1600, heardSpeech = true, hasText = true))
+
+    @org.junit.Test fun noSpeechWaitsEightSeconds() {
+        org.junit.Assert.assertFalse(
+            VoiceEndpoint.shouldFinalize(3000, 3000, heardSpeech = false, hasText = false))
+        org.junit.Assert.assertTrue(
+            VoiceEndpoint.shouldFinalize(8100, 8100, heardSpeech = false, hasText = false))
+    }
+
+    @org.junit.Test fun maxThirtySeconds() =
+        org.junit.Assert.assertTrue(
+            VoiceEndpoint.shouldFinalize(30000, 0, heardSpeech = true, hasText = true))
+
+    @org.junit.Test fun silenceWithoutTextKeepsListening() =
+        org.junit.Assert.assertFalse(
+            VoiceEndpoint.shouldFinalize(5000, 2000, heardSpeech = true, hasText = false))
+}
+
+class AppMatchTest {
+    private val apps = listOf(
+        "com.doordash.driverapp" to "Dasher",
+        "com.google.android.apps.maps" to "Maps",
+        "com.atothei.autohustle" to "AutoHustle",
+        "com.spotify.music" to "Spotify"
+    )
+
+    @org.junit.Test fun exactLabel() =
+        org.junit.Assert.assertEquals("com.atothei.autohustle",
+            AppSwitcher.bestMatch("auto hustle", apps)?.first)
+
+    @org.junit.Test fun labelContainsSpoken() =
+        org.junit.Assert.assertEquals("com.spotify.music",
+            AppSwitcher.bestMatch("spot", apps)?.first)
+
+    @org.junit.Test fun unknownIsNull() =
+        org.junit.Assert.assertNull(AppSwitcher.bestMatch("netflix", apps))
+
+    @org.junit.Test fun spokenNameStripsVerb() {
+        org.junit.Assert.assertEquals("google maps",
+            AppSwitcher.spokenAppName("open google maps please"))
+        org.junit.Assert.assertEquals("doordash",
+            AppSwitcher.spokenAppName("launch the doordash app"))
+    }
+
+    @org.junit.Test fun drawerPhrases() {
+        org.junit.Assert.assertTrue(AppSwitcher.isDrawerCommand("open app drawer"))
+        org.junit.Assert.assertTrue(AppSwitcher.isDrawerCommand("show all apps"))
+        org.junit.Assert.assertFalse(AppSwitcher.isDrawerCommand("open doordash"))
+    }
+}
+
+class BubbleDragTest {
+    @org.junit.Test fun tapIsNotDrag() {
+        org.junit.Assert.assertFalse(BubbleDragLogic.isDrag(5, -8))
+        org.junit.Assert.assertFalse(BubbleDragLogic.isDrag(24, 24))
+    }
+
+    @org.junit.Test fun movementIsDrag() {
+        org.junit.Assert.assertTrue(BubbleDragLogic.isDrag(25, 0))
+        org.junit.Assert.assertTrue(BubbleDragLogic.isDrag(0, -60))
+    }
+
+    @org.junit.Test fun overTargetDismisses() =
+        org.junit.Assert.assertTrue(BubbleDragLogic.isOverRemoveTarget(
+            540f, 2100f, 180, 540f, 2150f, 180))
+
+    @org.junit.Test fun farFromTargetDoesNotDismiss() =
+        org.junit.Assert.assertFalse(BubbleDragLogic.isOverRemoveTarget(
+            100f, 800f, 180, 540f, 2150f, 180))
+
+    @org.junit.Test fun snapNearestEdgeAndClampY() {
+        org.junit.Assert.assertEquals(0 to 500,
+            BubbleDragLogic.snap(80, 500, 180, 1080, 2400))
+        org.junit.Assert.assertEquals(900 to 2220,
+            BubbleDragLogic.snap(800, 3000, 180, 1080, 2400))
+        org.junit.Assert.assertEquals(900 to 0,
+            BubbleDragLogic.snap(950, -50, 180, 1080, 2400))
+    }
+}

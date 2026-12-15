@@ -11,8 +11,8 @@ android {
         applicationId = "com.atothei.roadhouse.overlay.groq"
         minSdk = 26
         targetSdk = 36
-        versionCode = 9
-        versionName = "1.0"
+        versionCode = 10
+        versionName = "1.0.10"
         // Moto G 2025 is arm64; shipping one ABI keeps the sherpa-onnx
         // native libs from bloating the APK with x86/arm32 copies.
         ndk { abiFilters += listOf("arm64-v8a") }

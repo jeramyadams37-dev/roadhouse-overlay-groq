@@ -49,3 +49,38 @@ arm64-only, v9, junit), settings.gradle.kts (jitpack repo),
    "what's the weather" — should answer with no signal.
    Airplane mode OFF test again (normal path).
 8. If it mishears a name, add "heard = Correct" in Settings dictionary.
+
+## v10 fix (Dec 15, Jeramy report: clipped first words, cut off early,
+## apps only opened if visible on screen)
+- Pre-roll: mic captures instantly on tap (~4 s buffer) before model
+  load; recognizer prewarms at service start.
+- Endpoint: 1.5 s trailing silence, 8 s to start, 30 s max, tail flush.
+- Apps: any installed app by spoken label (PackageManager), aliases
+  (Maps/Messages/Phone/Camera/Settings/Chrome/Gmail), "open app
+  drawer" via ACTION_ALL_APPS with home fallback. Manifest <queries>
+  launcher intent added. Questions and start-shift/recording/journal/
+  timer commands guarded from the generic open/start match.
+- versionCode 10. Tests: +10 JUnit (endpoint + app match), node
+  mirror 9/9. CI compiles.
+
+## v10 addendum (Dec 15, drag-to-dismiss bubble)
+- Drag the floating bubble: X remove target appears bottom-center;
+  it turns red and grows when the bubble is over it. Release there
+  to remove the overlay (spoken + toast confirmation; bring it back
+  via app -> Start overlay). Release elsewhere: bubble snaps to the
+  nearest edge and the spot is saved/restored next start.
+- Tap (under 24px movement) still starts voice; stationary
+  long-press still runs the offer check; drag cancels long-press.
+- New: BubbleDragLogic.kt (pure math), ic_close + bg_remove_target
+  (+_hot) drawables; Prefs bubble_x/bubble_y. Tests: +5 JUnit
+  (BubbleDragTest), node mirror 9/9.
+
+## v10 addendum 2 (Dec 15, bubble icon: Option 12 chrome CB mic)
+- Floating bubble now uses Jeramy's chosen chrome CB microphone badge
+  (drawable-nodpi/ic_bubble_cb.png, 384px circular-cropped PNG)
+  instead of white mic on amber disc. No background disc; the badge
+  art carries its own amber ring.
+- Listening state: bubble gently pulses (scale 1.0-1.12) while
+  listening; stops on command, error, tap-to-stop, or service stop.
+- Bubble only: launcher icon unchanged; notification small icon
+  stays the ic_mic silhouette (Android requires a flat silhouette).

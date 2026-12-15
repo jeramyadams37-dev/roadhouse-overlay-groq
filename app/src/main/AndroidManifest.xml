@@ -29,6 +29,11 @@
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 
     <queries>
+        <!-- v10: resolve spoken app names against installed launchers. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
         <package android:name="com.walmart.sparkdriver" />
         <package android:name="com.doordash.driverapp" />
         <package android:name="com.instacart.shopper" />

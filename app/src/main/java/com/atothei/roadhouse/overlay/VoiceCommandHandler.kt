@@ -596,12 +596,21 @@ class VoiceCommandHandler(private val context: Context) {
     private fun isFloorSet(lower: String) =
         lower.contains("floor") && (lower.contains("set") || lower.contains("change"))
 
-    private fun isOpenApp(lower: String) =
-        lower.contains("open spark") || lower.contains("open doordash") ||
-            lower.contains("open dash") || lower.contains("open instacart") ||
-            lower.contains("open music") || lower.contains("open spotify") ||
-            lower.contains("launch spark") || lower.contains("launch doordash") ||
-            lower.contains("launch instacart")
+    private fun isOpenApp(lower: String): Boolean {
+        if (AppSwitcher.isDrawerCommand(lower)) return true
+        // Generic "open/launch/start <app>" — but questions stay questions
+        // and offer actions ("accept", "decline") never reach here.
+        if (lower.contains("?") || lower.startsWith("what") || lower.startsWith("how") ||
+            lower.startsWith("when") || lower.startsWith("where") || lower.startsWith("why")
+        ) return false
+        val name = AppSwitcher.spokenAppName(lower) ?: return false
+        // Guard common non-app phrases.
+        if (name in listOf("it", "that", "this", "the offer", "offer", "settings page")) return false
+        // Existing non-app commands that start with start/open keep theirs.
+        if (listOf("shift", "recording", "video", "journal", "timer", "preshift", "pre shift")
+                .any { name.contains(it) }) return false
+        return lower.contains("open ") || lower.contains("launch ") || lower.startsWith("start ")
+    }
 
     private fun isPlaceSearch(lower: String) = PlaceSearch.kindFor(lower) != null
 
@@ -1469,6 +1478,25 @@ class VoiceCommandHandler(private val context: Context) {
     }
 
     private fun handleOpenApp(command: String) {
+        if (AppSwitcher.isDrawerCommand(command.lowercase())) {
+            try {
+                context.startActivity(AppSwitcher.drawerIntent())
+                output?.speak("Opening your app drawer.")
+                output?.showCard("Open app", "Opening your app drawer.", listOf("hide"))
+            } catch (e: Exception) {
+                // Some launchers refuse ACTION_ALL_APPS: go home instead.
+                try {
+                    context.startActivity(
+                        Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                    output?.speak("That launcher won't open the drawer directly — here's your home screen, swipe up for all apps.")
+                } catch (_: Exception) {
+                    output?.speak("I couldn't open the app drawer.")
+                }
+            }
+            return
+        }
         val (intent, msg) = AppSwitcher.launchIntent(context, command)
         output?.speak(msg)
         output?.showCard("Open app", msg, listOf("hide"))
