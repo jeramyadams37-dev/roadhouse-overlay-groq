@@ -7,6 +7,7 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.util.Log
 import com.k2fsa.sherpa.onnx.EndpointConfig
+import com.k2fsa.sherpa.onnx.EndpointRule
 import com.k2fsa.sherpa.onnx.OnlineModelConfig
 import com.k2fsa.sherpa.onnx.OnlineRecognizer
 import com.k2fsa.sherpa.onnx.OnlineRecognizerConfig
@@ -75,9 +76,9 @@ class SherpaEngine(private val context: Context) {
                 // Long trailing silence; our own VoiceEndpoint logic is
                 // the real gate (enableEndpoint kept for stream state).
                 endpointConfig = EndpointConfig(
-                    rule1MinTrailingSilence = 8.0f,
-                    rule2MinTrailingSilence = 1.5f,
-                    rule3MinUtteranceLength = 30.0f
+                    rule1 = EndpointRule(false, 8.0f, 0.0f),
+                    rule2 = EndpointRule(true, 1.5f, 0.0f),
+                    rule3 = EndpointRule(false, 0.0f, 30.0f)
                 ),
                 enableEndpoint = true
             )
