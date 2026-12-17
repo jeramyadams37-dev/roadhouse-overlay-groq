@@ -2459,7 +2459,7 @@ class VoiceCommandHandler(private val context: Context) {
         // Stored platform is the stable tag; speech uses the display name.
         val tag = Platforms.tag(read.packageName)
         val (date, time) = DeliveryLog.nowParts()
-        val record = OfferMemoryRecord(
+        var record = OfferMemoryRecord(
             id = OfferMemory.newId(),
             date = date,
             time = time,
@@ -2472,10 +2472,15 @@ class VoiceCommandHandler(private val context: Context) {
             perMile = result.perMile,
             verdict = result.verdict,
             outcome = OfferOutcome.UNKNOWN,
-            stops = result.stops.map { it.address }
+            stops = result.stops.map { it.address },
+            base = result.breakdown.base,
+            tip = result.breakdown.tip,
+            incentive = result.breakdown.incentive,
+            grandTotal = result.breakdown.grandTotal ?: result.pay,
+            perMileGrand = result.perMile
         )
-        OfferMemory.append(context, record)
-        SeenOffers.record(context, tag, key, label, result.pay, result.miles, result.perMile, result.address, "check")
+        record = OfferMemory.append(context, record)
+        SeenOffers.record(context, tag, key, label, result.pay, result.miles, result.perMile, result.address, "check", result.breakdown)
         lastChecked = record
         val deadWarning = DeadMiles.warningForOffer(context, result.address, label)
         // If a real route lookup is possible for the dead-mile leg (last

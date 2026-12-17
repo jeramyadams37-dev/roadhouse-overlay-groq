@@ -25,7 +25,12 @@ data class OfferMemoryRecord(
     val perMile: Double?,
     val verdict: Verdict,
     val outcome: OfferOutcome,
-    val stops: List<String>
+    val stops: List<String>,
+    val base: Double? = null,
+    val tip: Double? = null,
+    val incentive: Double? = null,
+    val grandTotal: Double? = null,
+    val perMileGrand: Double? = null
 )
 
 /**
@@ -43,9 +48,37 @@ object OfferMemory {
     private const val FILE_NAME = "offer_history.json"
     private const val MAX_ENTRIES = 500
 
+    /**
+     * Append, unless the same offer (platform + store key + grand total
+     * + first stop) was recorded within the last 3 minutes — then update
+     * that entry in place (miles/verdict/breakdown may have settled)
+     * instead of logging the same offer every scan. Returns the record
+     * that now stands in the log (existing id when deduped).
+     */
     fun append(context: Context, record: OfferMemoryRecord): OfferMemoryRecord {
         try {
             val arr = readAll(context)
+            val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+            val now = Date().time
+            for (i in arr.length() - 1 downTo 0) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val at = try {
+                    fmt.parse("${obj.optString("date")} ${obj.optString("time")}")?.time
+                } catch (e: Exception) { null } ?: continue
+                if (now - at >= 3L * 60L * 1000L) break
+                val sameOffer = obj.optString("platform") == record.platform &&
+                    obj.optString("store_key") == record.storeKey &&
+                    !obj.isNull("pay") && record.pay != null &&
+                    kotlin.math.abs(obj.optDouble("pay") - record.pay) <= 0.01 &&
+                    (obj.optJSONArray("stops")?.optString(0) ?: "") ==
+                        (record.stops.firstOrNull() ?: "")
+                if (sameOffer && obj.optString("outcome", "UNKNOWN") == "UNKNOWN") {
+                    val kept = record.copy(id = obj.optString("id"))
+                    arr.put(i, toJson(kept))
+                    File(context.filesDir, FILE_NAME).writeText(arr.toString(2))
+                    return kept
+                }
+            }
             arr.put(toJson(record))
             while (arr.length() > MAX_ENTRIES) arr.remove(0)
             File(context.filesDir, FILE_NAME).writeText(arr.toString(2))
@@ -211,6 +244,11 @@ object OfferMemory {
             if (r.pay != null) put("pay", r.pay) else put("pay", JSONObject.NULL)
             if (r.miles != null) put("miles", r.miles) else put("miles", JSONObject.NULL)
             if (r.perMile != null) put("per_mile", r.perMile) else put("per_mile", JSONObject.NULL)
+            if (r.base != null) put("base", r.base) else put("base", JSONObject.NULL)
+            if (r.tip != null) put("tip", r.tip) else put("tip", JSONObject.NULL)
+            if (r.incentive != null) put("incentive", r.incentive) else put("incentive", JSONObject.NULL)
+            if (r.grandTotal != null) put("grand_total", r.grandTotal) else put("grand_total", JSONObject.NULL)
+            if (r.perMileGrand != null) put("per_mile_grand", r.perMileGrand) else put("per_mile_grand", JSONObject.NULL)
             put("verdict", r.verdict.name)
             put("outcome", r.outcome.name)
             put("stops", JSONArray(r.stops))
@@ -245,7 +283,12 @@ object OfferMemory {
             } catch (e: Exception) {
                 OfferOutcome.UNKNOWN
             },
-            stops = stops
+            stops = stops,
+            base = if (obj.isNull("base")) null else obj.optDouble("base"),
+            tip = if (obj.isNull("tip")) null else obj.optDouble("tip"),
+            incentive = if (obj.isNull("incentive")) null else obj.optDouble("incentive"),
+            grandTotal = if (obj.isNull("grand_total")) null else obj.optDouble("grand_total"),
+            perMileGrand = if (obj.isNull("per_mile_grand")) null else obj.optDouble("per_mile_grand")
         )
     }
 

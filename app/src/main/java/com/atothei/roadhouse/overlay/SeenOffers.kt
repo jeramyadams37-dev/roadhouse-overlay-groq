@@ -23,7 +23,12 @@ data class SeenOffer(
     val outcome: OfferOutcome,
     val source: String, // "check" (voice/card) or "watch" (speak-new-offers)
     val needsReview: Boolean,
-    val createdAtMs: Long
+    val createdAtMs: Long,
+    val base: Double? = null,
+    val tip: Double? = null,
+    val incentive: Double? = null,
+    val grandTotal: Double? = null,
+    val perMileGrand: Double? = null
 )
 
 /** Result of trying to resolve a seen offer from a logged delivery. */
@@ -62,7 +67,8 @@ object SeenOffers {
         miles: Double?,
         perMile: Double?,
         address: String?,
-        source: String
+        source: String,
+        breakdown: PayBreakdown = PayBreakdown()
     ): SeenOffer? {
         return try {
             val (date, time) = DeliveryLog.nowParts()
@@ -80,9 +86,31 @@ object SeenOffers {
                 outcome = OfferOutcome.UNKNOWN,
                 source = source,
                 needsReview = false,
-                createdAtMs = System.currentTimeMillis()
+                createdAtMs = System.currentTimeMillis(),
+                base = breakdown.base,
+                tip = breakdown.tip,
+                incentive = breakdown.incentive,
+                grandTotal = breakdown.grandTotal ?: pay,
+                perMileGrand = perMile
             )
             val arr = readAll(context)
+            // Dedupe: same offer (platform + store + grand total + address)
+            // within 3 minutes updates the standing entry, no new row.
+            for (i in arr.length() - 1 downTo 0) {
+                val obj = arr.optJSONObject(i) ?: continue
+                if (offer.createdAtMs - obj.optLong("created_at_ms", 0L) >= 3L * 60L * 1000L) break
+                val sameOffer = obj.optString("platform") == platformTag &&
+                    obj.optString("store_key") == storeKey &&
+                    !obj.isNull("pay") && pay != null &&
+                    kotlin.math.abs(obj.optDouble("pay") - pay) <= 0.01 &&
+                    (if (obj.isNull("address")) null else obj.optString("address")) == address
+                if (sameOffer && obj.optString("outcome", "UNKNOWN") == "UNKNOWN") {
+                    val kept = offer.copy(id = obj.optString("id"))
+                    arr.put(i, toJson(kept))
+                    File(context.filesDir, FILE_NAME).writeText(arr.toString(2))
+                    return kept
+                }
+            }
             arr.put(toJson(offer))
             while (arr.length() > MAX_ENTRIES) arr.remove(0)
             File(context.filesDir, FILE_NAME).writeText(arr.toString(2))
@@ -232,6 +260,11 @@ object SeenOffers {
             if (o.miles != null) put("miles", o.miles) else put("miles", JSONObject.NULL)
             if (o.perMile != null) put("per_mile", o.perMile) else put("per_mile", JSONObject.NULL)
             put("address", o.address ?: JSONObject.NULL)
+            if (o.base != null) put("base", o.base) else put("base", JSONObject.NULL)
+            if (o.tip != null) put("tip", o.tip) else put("tip", JSONObject.NULL)
+            if (o.incentive != null) put("incentive", o.incentive) else put("incentive", JSONObject.NULL)
+            if (o.grandTotal != null) put("grand_total", o.grandTotal) else put("grand_total", JSONObject.NULL)
+            if (o.perMileGrand != null) put("per_mile_grand", o.perMileGrand) else put("per_mile_grand", JSONObject.NULL)
             put("outcome", o.outcome.name)
             put("source", o.source)
             put("needs_review", o.needsReview)
@@ -258,7 +291,12 @@ object SeenOffers {
             },
             source = obj.optString("source", "check"),
             needsReview = obj.optBoolean("needs_review", false),
-            createdAtMs = obj.optLong("created_at_ms", 0L)
+            createdAtMs = obj.optLong("created_at_ms", 0L),
+            base = if (obj.isNull("base")) null else obj.optDouble("base"),
+            tip = if (obj.isNull("tip")) null else obj.optDouble("tip"),
+            incentive = if (obj.isNull("incentive")) null else obj.optDouble("incentive"),
+            grandTotal = if (obj.isNull("grand_total")) null else obj.optDouble("grand_total"),
+            perMileGrand = if (obj.isNull("per_mile_grand")) null else obj.optDouble("per_mile_grand")
         )
     }
 }

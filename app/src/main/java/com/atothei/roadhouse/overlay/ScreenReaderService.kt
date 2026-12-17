@@ -421,12 +421,13 @@ class ScreenReaderService : AccessibilityService() {
         val floor = Prefs.getFloor(ctx)
         val result = OfferParser.checkBatch(read.text, floor)
         if (result.pay == null || result.miles == null) return
-        val signature = "${result.pay}|${result.miles}|${result.address ?: ""}"
-        if (signature == lastSpokenSignature) return
         val display = Platforms.displayName(read.packageName)
         val tag = Platforms.tag(read.packageName)
         val key = OfferParser.storeKey(read.text, display)
         val label = OfferParser.storeLabel(read.text, display)
+        // Signature ignores miles: flickering miles on the same offer must not re-speak it.
+        val signature = "${result.pay}|$key|${result.address ?: ""}"
+        if (signature == lastSpokenSignature) return
         val match = OfferMemory.findMatch(ctx, key, result.pay, result.miles)
         val storeOnly = if (match == null) OfferMemory.findStore(ctx, key) else null
         val memoryLine = OfferMemory.memoryLine(match, storeOnly)
@@ -442,7 +443,7 @@ class ScreenReaderService : AccessibilityService() {
             if (addressLine != null) append(" $addressLine")
         }.toString()
         val (date, time) = DeliveryLog.nowParts()
-        val record = OfferMemoryRecord(
+        var record = OfferMemoryRecord(
             id = OfferMemory.newId(),
             date = date,
             time = time,
@@ -455,10 +456,15 @@ class ScreenReaderService : AccessibilityService() {
             perMile = result.perMile,
             verdict = result.verdict,
             outcome = OfferOutcome.UNKNOWN,
-            stops = result.stops.map { it.address }
+            stops = result.stops.map { it.address },
+            base = result.breakdown.base,
+            tip = result.breakdown.tip,
+            incentive = result.breakdown.incentive,
+            grandTotal = result.breakdown.grandTotal ?: result.pay,
+            perMileGrand = result.perMile
         )
-        OfferMemory.append(ctx, record)
-        SeenOffers.record(ctx, tag, key, label, result.pay, result.miles, result.perMile, result.address, "watch")
+        record = OfferMemory.append(ctx, record)
+        SeenOffers.record(ctx, tag, key, label, result.pay, result.miles, result.perMile, result.address, "watch", result.breakdown)
         lastSpokenSignature = signature
         lastSpokenMs = now
         hook(spoken, record)

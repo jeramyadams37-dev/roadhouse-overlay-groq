@@ -5,6 +5,25 @@ import java.util.Locale
 /** Verdict from the in-code $/mile math. The model never decides this. */
 enum class Verdict { TAKE, SKIP, UNKNOWN }
 
+/**
+ * Pay broken into its parts. grandTotal is what the driver actually
+ * gets: base + tip + incentive. When the screen prints an estimated
+ * total AND breakdown lines, the total already includes the parts —
+ * it is used as the grand total, never added on top (no double-count).
+ * totalOnly = screen showed only a total, no breakdown lines.
+ * partial = only some parts shown (e.g. base with no tip line).
+ */
+data class PayBreakdown(
+    val base: Double? = null,
+    val tip: Double? = null,
+    val incentive: Double? = null,
+    val grandTotal: Double? = null,
+    val totalOnly: Boolean = false,
+    val partial: Boolean = false
+) {
+    val hasBreakdown: Boolean get() = base != null || tip != null || incentive != null
+}
+
 data class OfferResult(
     val pay: Double?,
     val miles: Double?,
@@ -12,7 +31,8 @@ data class OfferResult(
     val address: String?,
     val verdict: Verdict,
     val floor: Double,
-    val note: String
+    val note: String,
+    val breakdown: PayBreakdown = PayBreakdown()
 )
 
 /** One stop of a batch: address plus whatever the screen gives for it. */
@@ -32,7 +52,8 @@ data class BatchResult(
     val floor: Double,
     val note: String,
     val isBatch: Boolean,
-    val stops: List<BatchStop>
+    val stops: List<BatchStop>,
+    val breakdown: PayBreakdown = PayBreakdown()
 )
 
 /**
@@ -62,7 +83,13 @@ object OfferParser {
     )
 
     fun check(screenText: String, floor: Double): OfferResult {
-        val pay = parsePay(screenText)
+        val parsed = parseBreakdown(screenText)
+        // pay = GRAND total (base+tip+incentive). Verdict/$-per-mile are
+        // always on the grand total, never on base alone.
+        val pay = parsed.grandTotal ?: parsePay(screenText)
+        val breakdown = if (parsed.grandTotal == null && pay != null) {
+            PayBreakdown(grandTotal = pay, totalOnly = true)
+        } else parsed
         val miles = parseMiles(screenText)
         val perMile = if (pay != null && miles != null && miles > 0) pay / miles else null
         val address = parseAddress(screenText.replace('\n', ' '))
@@ -78,23 +105,42 @@ object OfferParser {
             miles == null -> "I can see the pay but not the miles on this screen."
             else -> ""
         }
-        return OfferResult(pay, miles, perMile, address, verdict, floor, note)
+        return OfferResult(pay, miles, perMile, address, verdict, floor, note, breakdown)
     }
 
-    /** Spoken verdict — one short sentence, safe to read aloud while driving. */
+    private fun money(v: Double?): String = "$%.2f".format(Locale.US, v)
+
+    /** "Base $18.00, tip $12.00, incentive $5.00. " — only parts shown. */
+    fun breakdownSpeech(b: PayBreakdown): String {
+        if (!b.hasBreakdown) return ""
+        val parts = mutableListOf<String>()
+        if (b.base != null) parts.add("Base ${money(b.base)}")
+        if (b.tip != null) parts.add("tip ${money(b.tip)}")
+        if (b.incentive != null) parts.add("incentive ${money(b.incentive)}")
+        return parts.joinToString(", ") + ". "
+    }
+
+    /** Spoken verdict — safe to read aloud while driving. $/mile is on the GRAND total. */
     fun speakText(result: OfferResult, platform: String): String {
         if (result.perMile == null) return result.note
-        val payStr = "$%.2f".format(Locale.US, result.pay)
         val milesStr = "%.1f".format(Locale.US, result.miles)
-        val perMileStr = "$%.2f".format(Locale.US, result.perMile)
-        val floorStr = "$%.2f".format(Locale.US, result.floor)
-        return when (result.verdict) {
-            Verdict.TAKE ->
-                "$platform offer: $payStr for $milesStr miles, $perMileStr a mile. Above your $floorStr floor. Take it."
-            Verdict.SKIP ->
-                "$platform offer: $payStr for $milesStr miles, $perMileStr a mile. Below your $floorStr floor. Skip it."
-            Verdict.UNKNOWN -> result.note
+        val perMileStr = money(result.perMile)
+        val floorStr = money(result.floor)
+        val verdictPart = when (result.verdict) {
+            Verdict.TAKE -> "Above your $floorStr floor. Take it."
+            Verdict.SKIP -> "Below your $floorStr floor. Skip it."
+            Verdict.UNKNOWN -> return result.note
         }
+        val b = result.breakdown
+        val grandPart = when {
+            b.hasBreakdown ->
+                "Grand total ${money(result.pay)} for $milesStr miles, $perMileStr a mile."
+            b.totalOnly ->
+                "Grand total ${money(result.pay)} for $milesStr miles, $perMileStr a mile. Total only shown, no breakdown."
+            else ->
+                "${money(result.pay)} for $milesStr miles, $perMileStr a mile."
+        }
+        return "$platform offer. ${breakdownSpeech(b)}$grandPart $verdictPart"
     }
 
     /** Spoken verdict for a batch check. Single-stop reads exactly like speakText. */
@@ -102,7 +148,7 @@ object OfferParser {
         if (result.perMile == null) return result.note
         if (!result.isBatch) {
             return speakText(
-                OfferResult(result.pay, result.miles, result.perMile, result.address, result.verdict, result.floor, result.note),
+                OfferResult(result.pay, result.miles, result.perMile, result.address, result.verdict, result.floor, result.note, result.breakdown),
                 platform
             )
         }
@@ -124,7 +170,9 @@ object OfferParser {
         } else {
             ""
         }
-        return "$platform batch: $stopsPart, $payStr for $milesStr miles, $perMileStr a mile. $verdictPart$detail"
+        val b = result.breakdown
+        val grandWord = if (b.hasBreakdown || b.totalOnly) "grand total " else ""
+        return "$platform batch: $stopsPart. ${breakdownSpeech(b)}${grandWord}$payStr for $milesStr miles, $perMileStr a mile. $verdictPart$detail"
     }
 
     // ---- store identity (offer memory + store notes share this key) ----
@@ -241,7 +289,7 @@ object OfferParser {
             } else {
                 emptyList()
             }
-            return BatchResult(base.pay, base.miles, base.perMile, base.address, base.verdict, base.floor, base.note, false, single)
+            return BatchResult(base.pay, base.miles, base.perMile, base.address, base.verdict, base.floor, base.note, false, single, base.breakdown)
         }
         val milesList = parseMilesList(screenText)
         val usedMiles = mutableSetOf<Int>()
@@ -284,7 +332,87 @@ object OfferParser {
             stops.any { it.miles == null } -> "Per-stop miles aren't all shown separately, so the verdict is on the batch total."
             else -> ""
         }
-        return BatchResult(base.pay, totalMiles, perMile, base.address, verdict, floor, note, true, stops)
+        return BatchResult(base.pay, totalMiles, perMile, base.address, verdict, floor, note, true, stops, base.breakdown)
+    }
+
+
+    // ---- pay breakdown: base + tip + incentive = grand total ----
+
+    private val baseLabelRegex = Regex(
+        """\b(base\s*pay|base|delivery\s*pay|trip\s*pay|order\s*pay|batch\s*pay|guaranteed\s*base)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val tipLabelRegex = Regex(
+        """\b(customer\s*tip|tip|gratuity)\b""", RegexOption.IGNORE_CASE
+    )
+    private val incentiveLabelRegex = Regex(
+        """\b(incentive|bonus|peak\s*pay|surge|boost|extra\s*pay|promotion|promo\s*pay|special\s*pay)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val totalLabelRegex = Regex(
+        """\b(estimated\s*total|total\s*pay|total\s*earnings|guaranteed\s*total|grand\s*total|total|you'?ll\s*earn|estimated\s*earnings)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    /** First sane amount on a line, or null. */
+    private fun amountOn(line: String): Double? =
+        moneyRegex.findAll(line)
+            .mapNotNull { it.groupValues[1].replace(",", "").toDoubleOrNull() }
+            .firstOrNull { it > 0.0 && it <= 500.0 }
+
+    /**
+     * Amount for a label: same line first, else the next line when that
+     * line is just an amount (apps often stack label over value).
+     * Promo lines ("earn up to $100", "was $x") never count.
+     */
+    private fun labeledAmount(lines: List<String>, label: Regex): Double? {
+        for (i in lines.indices) {
+            val line = lines[i]
+            if (line.contains("up to", ignoreCase = true)) continue
+            if (!label.containsMatchIn(line)) continue
+            amountOn(line)?.let { return it }
+            val next = lines.getOrNull(i + 1)?.trim() ?: continue
+            if (next.matches(Regex("""\$[\d,]+(?:\.\d{1,2})?"""))) {
+                amountOn(next)?.let { return it }
+            }
+        }
+        return null
+    }
+
+    /**
+     * Parse base/tip/incentive/total lines. Rules, never double-count:
+     * - breakdown parts + a total that matches their sum -> grand = total
+     * - parts + a bigger total -> grand = total, parts kept as shown
+     *   (the difference is something the screen didn't itemise)
+     * - parts only -> grand = sum of parts (partial if base-only)
+     * - total only -> grand = total, totalOnly
+     * - neither -> empty; caller falls back to parsePay as total-only
+     */
+    fun parseBreakdown(text: String): PayBreakdown {
+        val lines = text.lines().filter { it.isNotBlank() }
+        // Total line must not be a component line ("base pay" is not total).
+        val totalLines = lines.filter {
+            !baseLabelRegex.containsMatchIn(it) &&
+                !tipLabelRegex.containsMatchIn(it) &&
+                !incentiveLabelRegex.containsMatchIn(it)
+        }
+        val base = labeledAmount(lines, baseLabelRegex)
+        val tip = labeledAmount(lines, tipLabelRegex)
+        val incentive = labeledAmount(lines, incentiveLabelRegex)
+        val total = labeledAmount(totalLines, totalLabelRegex)
+        val parts = listOfNotNull(base, tip, incentive)
+        val sum = if (parts.isEmpty()) null else parts.sum()
+        return when {
+            sum != null && total != null ->
+                PayBreakdown(base, tip, incentive, grandTotal = maxOf(total, sum),
+                    partial = total > sum + 0.51)
+            sum != null ->
+                PayBreakdown(base, tip, incentive, grandTotal = sum,
+                    partial = tip == null && incentive == null)
+            total != null ->
+                PayBreakdown(grandTotal = total, totalOnly = true)
+            else -> PayBreakdown()
+        }
     }
 
     /**
