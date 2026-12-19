@@ -40,6 +40,7 @@ object Prefs {
     private const val KEY_VOICE_DICTIONARY = "voice_dictionary"
     private const val KEY_BUBBLE_X = "bubble_x"
     private const val KEY_BUBBLE_Y = "bubble_y"
+    private const val KEY_TUTORIAL_SEEN = "tutorial_seen"
 
     const val DEFAULT_FLOOR = 1.00
     const val DEFAULT_MPG = 25.0
@@ -90,6 +91,14 @@ object Prefs {
 
     fun setFloor(context: Context, floor: Double) {
         prefs(context).edit().putFloat(KEY_FLOOR, floor.toFloat()).apply()
+    }
+
+    /** v15 tutorial: absent flag = show once on first launch/upgrade. */
+    fun isTutorialSeen(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_TUTORIAL_SEEN, false)
+
+    fun setTutorialSeen(context: Context, seen: Boolean) {
+        prefs(context).edit().putBoolean(KEY_TUTORIAL_SEEN, seen).apply()
     }
 
     fun isVoiceEnabled(context: Context): Boolean =

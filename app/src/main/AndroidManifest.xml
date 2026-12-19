@@ -66,6 +66,12 @@
             android:label="@string/settings_title" />
 
         <activity
+            android:name=".TutorialActivity"
+            android:exported="false"
+            android:label="Tutorial"
+            android:screenOrientation="portrait" />
+
+        <activity
             android:name=".OfferReviewActivity"
             android:exported="false"
             android:label="@string/review_title" />

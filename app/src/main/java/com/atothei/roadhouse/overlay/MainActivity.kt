@@ -42,6 +42,12 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
+        // v15: tutorial on first launch after install (and once on
+        // upgrade, flag absent). Restartable from Settings anytime.
+        if (!Prefs.isTutorialSeen(this)) {
+            startActivity(Intent(this, TutorialActivity::class.java))
+        }
+
         statusOverlay = findViewById(R.id.status_overlay)
         statusAccessibility = findViewById(R.id.status_accessibility)
         statusMic = findViewById(R.id.status_mic)

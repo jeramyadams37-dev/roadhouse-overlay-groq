@@ -114,6 +114,9 @@ class SettingsActivity : AppCompatActivity() {
         setupStores()
 
         findViewById<Button>(R.id.btn_save).setOnClickListener { save() }
+        findViewById<Button>(R.id.btn_restart_tutorial).setOnClickListener {
+            startActivity(Intent(this, TutorialActivity::class.java))
+        }
         findViewById<Button>(R.id.btn_test_key).setOnClickListener { testKey() }
         findViewById<Button>(R.id.btn_export_log).setOnClickListener { exportLog() }
         findViewById<Button>(R.id.btn_clear_log).setOnClickListener {
