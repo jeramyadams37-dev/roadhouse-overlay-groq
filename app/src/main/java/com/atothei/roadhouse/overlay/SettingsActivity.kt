@@ -8,6 +8,7 @@ import android.widget.EditText
 import android.widget.RadioGroup
 import android.widget.Switch
 import android.widget.TextView
+import android.widget.LinearLayout
 import android.widget.Toast
 import android.Manifest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -110,6 +111,7 @@ class SettingsActivity : AppCompatActivity() {
             else -> sizeGroup.check(R.id.radio_medium)
         }
         refreshCounts()
+        setupStores()
 
         findViewById<Button>(R.id.btn_save).setOnClickListener { save() }
         findViewById<Button>(R.id.btn_test_key).setOnClickListener { testKey() }
@@ -348,5 +350,105 @@ class SettingsActivity : AppCompatActivity() {
             putExtra(Intent.EXTRA_TEXT, json)
         }
         startActivity(Intent.createChooser(intent, "Share seen offers"))
+    }
+
+    // ---- My stores (v14): pick local stores for GPS-to-store miles ----
+
+    private fun setupStores() {
+        refreshSavedStores()
+        findViewById<Button>(R.id.btn_find_stores).setOnClickListener { findStores() }
+        findViewById<Button>(R.id.btn_add_store_here).setOnClickListener { addStoreHere() }
+    }
+
+    private fun refreshSavedStores() {
+        val box = findViewById<LinearLayout>(R.id.layout_saved_stores)
+        box.removeAllViews()
+        val stores = Stores.list(this)
+        if (stores.isEmpty()) {
+            box.addView(TextView(this).apply {
+                text = "No stores saved yet."
+                setPadding(0, 8, 0, 8)
+            })
+            return
+        }
+        for (store in stores) {
+            box.addView(Button(this).apply {
+                text = "${store.name}  ✕"
+                setOnClickListener {
+                    Stores.delete(this@SettingsActivity, store.name)
+                    refreshSavedStores()
+                    Toast.makeText(this@SettingsActivity, "Removed ${store.name}.", Toast.LENGTH_SHORT).show()
+                }
+            })
+        }
+    }
+
+    private fun findStores() {
+        if (!LocationHelper.hasLocationPermission(this)) {
+            Toast.makeText(this, "Turn on location first (button above), then find stores.", Toast.LENGTH_LONG).show()
+            return
+        }
+        Toast.makeText(this, "Looking for stores near you…", Toast.LENGTH_SHORT).show()
+        Stores.searchNearby(this) { found ->
+            runOnUiThread {
+                val box = findViewById<LinearLayout>(R.id.layout_nearby_stores)
+                box.removeAllViews()
+                when {
+                    found == null -> Toast.makeText(
+                        this, "Couldn't look up stores — check signal/location and retry.", Toast.LENGTH_LONG
+                    ).show()
+                    found.isEmpty() -> Toast.makeText(
+                        this, "No stores found within about 15 miles.", Toast.LENGTH_LONG
+                    ).show()
+                    else -> {
+                        box.addView(TextView(this).apply {
+                            text = "Tap a store to save it:"
+                            setPadding(0, 8, 0, 4)
+                        })
+                        for (place in found) {
+                            box.addView(Button(this).apply {
+                                text = "${place.name} — %.1f mi".format(place.miles)
+                                setOnClickListener {
+                                    Stores.save(
+                                        this@SettingsActivity,
+                                        SavedStore(place.name, place.lat, place.lon)
+                                    )
+                                    refreshSavedStores()
+                                    Toast.makeText(
+                                        this@SettingsActivity,
+                                        "Saved ${place.name}.", Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            })
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun addStoreHere() {
+        val name = findViewById<EditText>(R.id.input_store_name).text.toString().trim()
+        if (name.isBlank()) {
+            Toast.makeText(this, "Type the store name first.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!LocationHelper.hasLocationPermission(this)) {
+            Toast.makeText(this, "Turn on location first (button above).", Toast.LENGTH_LONG).show()
+            return
+        }
+        Toast.makeText(this, "Getting your location…", Toast.LENGTH_SHORT).show()
+        LocationHelper.oneShot(this) { fix ->
+            runOnUiThread {
+                if (fix == null) {
+                    Toast.makeText(this, "No GPS fix — try again outside.", Toast.LENGTH_LONG).show()
+                } else {
+                    Stores.save(this, SavedStore(name, fix.first, fix.second))
+                    findViewById<EditText>(R.id.input_store_name).setText("")
+                    refreshSavedStores()
+                    Toast.makeText(this, "Saved $name at your location.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
     }
 }

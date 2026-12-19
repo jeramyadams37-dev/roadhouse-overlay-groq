@@ -420,7 +420,9 @@ class ScreenReaderService : AccessibilityService() {
         if (!read.isOk) return
         val floor = Prefs.getFloor(ctx)
         val result = OfferParser.checkBatch(read.text, floor)
-        if (result.pay == null || result.miles == null) return
+        // Junk/unclear reads (no pay, no miles, or miles-sanity hold) are
+        // never spoken or logged.
+        if (result.pay == null || result.miles == null || result.perMile == null) return
         val display = Platforms.displayName(read.packageName)
         val tag = Platforms.tag(read.packageName)
         val key = OfferParser.storeKey(read.text, display)
@@ -428,6 +430,56 @@ class ScreenReaderService : AccessibilityService() {
         // Signature ignores miles: flickering miles on the same offer must not re-speak it.
         val signature = "${result.pay}|$key|${result.address ?: ""}"
         if (signature == lastSpokenSignature) return
+        // v14: saved-store deadhead. When the screen store matches a
+        // store the driver saved in Settings, route one-shot GPS ->
+        // store (OSRM) and verdict on total miles. Any miss/failure
+        // falls back to the exact v13 announcement below. Signature
+        // and cooldown are claimed first so async routing can't
+        // double-speak the same offer.
+        val savedStore = Stores.match(read.text, Stores.list(ctx))
+        if (savedStore != null && LocationHelper.hasLocationPermission(ctx)) {
+            lastSpokenSignature = signature
+            lastSpokenMs = now
+            LocationHelper.oneShot(ctx) { fix ->
+                if (fix == null) {
+                    announceOffer(ctx, hook, read, result, display, tag, key, label, floor, null)
+                } else {
+                    Stores.routeMilesToStore(fix.first, fix.second, savedStore) { routed ->
+                        val legs = Stores.legVerdict(result.pay, routed, result.miles, floor)
+                        announceOffer(ctx, hook, read, result, display, tag, key, label, floor, legs)
+                    }
+                }
+            }
+            return
+        }
+        lastSpokenSignature = signature
+        lastSpokenMs = now
+        announceOffer(ctx, hook, read, result, display, tag, key, label, floor, null)
+    }
+
+    /**
+     * Speak + log one detected offer. legs != null means GPS-to-store
+     * routing succeeded: announcement and verdict use total miles
+     * (deadhead + delivery); otherwise v13 screen-miles behavior.
+     */
+    private fun announceOffer(
+        ctx: android.content.Context,
+        hook: (String, OfferMemoryRecord) -> Unit,
+        read: ScreenRead,
+        result: BatchResult,
+        display: String,
+        tag: String,
+        key: String,
+        label: String,
+        floor: Double,
+        legs: Stores.LegVerdict?
+    ) {
+        val effective = if (legs == null) result else result.copy(
+            miles = legs.total,
+            perMile = legs.perMile,
+            verdict = legs.verdict,
+            milesBreakdown = MilesBreakdown(legs.toStore, legs.delivery, legs.total)
+        )
         val match = OfferMemory.findMatch(ctx, key, result.pay, result.miles)
         val storeOnly = if (match == null) OfferMemory.findStore(ctx, key) else null
         val memoryLine = OfferMemory.memoryLine(match, storeOnly)
@@ -437,7 +489,7 @@ class ScreenReaderService : AccessibilityService() {
             AddressNotes.notesFor(ctx, OfferParser.normalizeKey(result.address))
         val addressLine = AddressNotes.spokenLine(addressNotes)
         val spoken = buildString {
-            append(OfferParser.speakBatchText(result, display))
+            append(OfferParser.speakBatchText(effective, display))
             if (memoryLine != null) append(" $memoryLine")
             if (noteLine != null) append(" $noteLine")
             if (addressLine != null) append(" $addressLine")
@@ -452,21 +504,22 @@ class ScreenReaderService : AccessibilityService() {
             storeKey = key,
             storeLabel = label,
             pay = result.pay,
-            miles = result.miles,
-            perMile = result.perMile,
-            verdict = result.verdict,
+            miles = effective.miles,
+            perMile = effective.perMile,
+            verdict = effective.verdict,
             outcome = OfferOutcome.UNKNOWN,
             stops = result.stops.map { it.address },
             base = result.breakdown.base,
             tip = result.breakdown.tip,
             incentive = result.breakdown.incentive,
             grandTotal = result.breakdown.grandTotal ?: result.pay,
-            perMileGrand = result.perMile
+            perMileGrand = effective.perMile,
+            milesToStore = legs?.toStore ?: result.milesBreakdown.toStore,
+            deliveryMiles = legs?.delivery ?: result.milesBreakdown.delivery,
+            totalMiles = effective.miles
         )
         record = OfferMemory.append(ctx, record)
-        SeenOffers.record(ctx, tag, key, label, result.pay, result.miles, result.perMile, result.address, "watch", result.breakdown)
-        lastSpokenSignature = signature
-        lastSpokenMs = now
+        SeenOffers.record(ctx, tag, key, label, result.pay, effective.miles, effective.perMile, result.address, "watch", result.breakdown)
         hook(spoken, record)
     }
 

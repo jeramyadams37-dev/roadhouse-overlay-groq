@@ -24,6 +24,22 @@ data class PayBreakdown(
     val hasBreakdown: Boolean get() = base != null || tip != null || incentive != null
 }
 
+/**
+ * Miles split into legs, only when the screen labels them.
+ * toStore = current location to pickup (deadhead), delivery = store to
+ * customer, total = whole trip the verdict is figured on. A leg is
+ * derived (total minus the other leg) only when total itself is
+ * explicitly labelled total/trip; unlabeled figures are never split
+ * by guessing. All null = screen showed one miles figure, as before.
+ */
+data class MilesBreakdown(
+    val toStore: Double? = null,
+    val delivery: Double? = null,
+    val total: Double? = null
+) {
+    val hasLegs: Boolean get() = toStore != null || delivery != null
+}
+
 data class OfferResult(
     val pay: Double?,
     val miles: Double?,
@@ -32,7 +48,8 @@ data class OfferResult(
     val verdict: Verdict,
     val floor: Double,
     val note: String,
-    val breakdown: PayBreakdown = PayBreakdown()
+    val breakdown: PayBreakdown = PayBreakdown(),
+    val milesBreakdown: MilesBreakdown = MilesBreakdown()
 )
 
 /** One stop of a batch: address plus whatever the screen gives for it. */
@@ -53,7 +70,8 @@ data class BatchResult(
     val note: String,
     val isBatch: Boolean,
     val stops: List<BatchStop>,
-    val breakdown: PayBreakdown = PayBreakdown()
+    val breakdown: PayBreakdown = PayBreakdown(),
+    val milesBreakdown: MilesBreakdown = MilesBreakdown()
 )
 
 /**
@@ -63,6 +81,9 @@ data class BatchResult(
  * instead of guessing.
  */
 object OfferParser {
+
+    /** Above this $/mile the miles read is wrong, not a great offer. */
+    const val MAX_SANE_PER_MILE = 10.0
 
     private val moneyRegex =
         Regex("""\$(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)""")
@@ -90,8 +111,15 @@ object OfferParser {
         val breakdown = if (parsed.grandTotal == null && pay != null) {
             PayBreakdown(grandTotal = pay, totalOnly = true)
         } else parsed
-        val miles = parseMiles(screenText)
-        val perMile = if (pay != null && miles != null && miles > 0) pay / miles else null
+        val milesBreakdown = parseMilesBreakdown(screenText)
+        val miles = milesBreakdown.total ?: parseMiles(screenText)
+        val rawPerMile = if (pay != null && miles != null && miles > 0) pay / miles else null
+        // Miles sanity: a tiny miles read (distance-to-store, flicker) paired
+        // with real pay gives impossible $/mile ($43-$68/mi seen in the log).
+        // Hold the verdict instead of a confident fake TAKE.
+        val milesUnclear = rawPerMile != null &&
+            (rawPerMile > MAX_SANE_PER_MILE || (miles!! < 1.0 && pay!! > 15.0))
+        val perMile = if (milesUnclear) null else rawPerMile
         val address = parseAddress(screenText.replace('\n', ' '))
         val verdict = when {
             perMile == null -> Verdict.UNKNOWN
@@ -99,13 +127,16 @@ object OfferParser {
             else -> Verdict.SKIP
         }
         val note = when {
+            milesUnclear ->
+                "Miles unclear on this screen — the reading looks too short for the pay. Check the trip miles before deciding."
             pay == null && miles == null ->
                 "I can't see a pay amount or miles on this screen. Open the offer first, then check again."
             pay == null -> "I can see the miles but not the pay on this screen."
             miles == null -> "I can see the pay but not the miles on this screen."
             else -> ""
         }
-        return OfferResult(pay, miles, perMile, address, verdict, floor, note, breakdown)
+        return OfferResult(pay, miles, perMile, address, verdict, floor, note, breakdown,
+            milesBreakdown.copy(total = miles))
     }
 
     private fun money(v: Double?): String = "$%.2f".format(Locale.US, v)
@@ -120,6 +151,27 @@ object OfferParser {
         return parts.joinToString(", ") + ". "
     }
 
+    /**
+     * "3.2 miles to store, 13.8 delivery miles, 17.0 total miles" —
+     * only the legs the screen actually labelled (or safely derived
+     * from a labelled total). Empty when no legs were shown, so the
+     * plain announcement is unchanged. A leg at/over the total is a
+     * misread and is dropped rather than spoken.
+     */
+    fun milesSpeech(mb: MilesBreakdown): String {
+        val total = mb.total ?: return ""
+        val parts = mutableListOf<String>()
+        if (mb.toStore != null && mb.toStore > 0.0 && mb.toStore < total) {
+            parts.add("${"%.1f".format(Locale.US, mb.toStore)} miles to store")
+        }
+        if (mb.delivery != null && mb.delivery > 0.0 && mb.delivery < total) {
+            parts.add("${"%.1f".format(Locale.US, mb.delivery)} delivery miles")
+        }
+        if (parts.isEmpty()) return ""
+        parts.add("${"%.1f".format(Locale.US, total)} total miles")
+        return parts.joinToString(", ")
+    }
+
     /** Spoken verdict — safe to read aloud while driving. $/mile is on the GRAND total. */
     fun speakText(result: OfferResult, platform: String): String {
         if (result.perMile == null) return result.note
@@ -132,7 +184,12 @@ object OfferParser {
             Verdict.UNKNOWN -> return result.note
         }
         val b = result.breakdown
+        val legs = milesSpeech(result.milesBreakdown)
         val grandPart = when {
+            legs.isNotEmpty() && (b.hasBreakdown || b.totalOnly) ->
+                "Grand total ${money(result.pay)}. $legs, $perMileStr a mile on total."
+            legs.isNotEmpty() ->
+                "${money(result.pay)}. $legs, $perMileStr a mile on total."
             b.hasBreakdown ->
                 "Grand total ${money(result.pay)} for $milesStr miles, $perMileStr a mile."
             b.totalOnly ->
@@ -148,7 +205,7 @@ object OfferParser {
         if (result.perMile == null) return result.note
         if (!result.isBatch) {
             return speakText(
-                OfferResult(result.pay, result.miles, result.perMile, result.address, result.verdict, result.floor, result.note, result.breakdown),
+                OfferResult(result.pay, result.miles, result.perMile, result.address, result.verdict, result.floor, result.note, result.breakdown, result.milesBreakdown),
                 platform
             )
         }
@@ -172,7 +229,12 @@ object OfferParser {
         }
         val b = result.breakdown
         val grandWord = if (b.hasBreakdown || b.totalOnly) "grand total " else ""
-        return "$platform batch: $stopsPart. ${breakdownSpeech(b)}${grandWord}$payStr for $milesStr miles, $perMileStr a mile. $verdictPart$detail"
+        val legs = milesSpeech(result.milesBreakdown.copy(total = result.miles))
+        return if (legs.isNotEmpty()) {
+            "$platform batch: $stopsPart. ${breakdownSpeech(b)}${grandWord}$payStr. $legs, $perMileStr a mile on total. $verdictPart$detail"
+        } else {
+            "$platform batch: $stopsPart. ${breakdownSpeech(b)}${grandWord}$payStr for $milesStr miles, $perMileStr a mile. $verdictPart$detail"
+        }
     }
 
     // ---- store identity (offer memory + store notes share this key) ----
@@ -289,7 +351,7 @@ object OfferParser {
             } else {
                 emptyList()
             }
-            return BatchResult(base.pay, base.miles, base.perMile, base.address, base.verdict, base.floor, base.note, false, single, base.breakdown)
+            return BatchResult(base.pay, base.miles, base.perMile, base.address, base.verdict, base.floor, base.note, false, single, base.breakdown, base.milesBreakdown)
         }
         val milesList = parseMilesList(screenText)
         val usedMiles = mutableSetOf<Int>()
@@ -332,7 +394,8 @@ object OfferParser {
             stops.any { it.miles == null } -> "Per-stop miles aren't all shown separately, so the verdict is on the batch total."
             else -> ""
         }
-        return BatchResult(base.pay, totalMiles, perMile, base.address, verdict, floor, note, true, stops, base.breakdown)
+        return BatchResult(base.pay, totalMiles, perMile, base.address, verdict, floor, note, true, stops, base.breakdown,
+            base.milesBreakdown.copy(total = totalMiles))
     }
 
 
@@ -436,17 +499,105 @@ object OfferParser {
         return labeled.maxOrNull() ?: all.maxOrNull()
     }
 
-    /** Miles = the amount on a line mentioning total/distance/trip/drive, else the first miles figure. */
+    // ---- miles legs: to-store (deadhead) + delivery = total ----
+
+    private val toStoreLabelRegex = Regex(
+        """\b(to\s+(the\s+)?store|to\s+pickup|pickup\s+(distance|miles)|pickup\s*:|distance\s+to\s+(store|pickup)|miles\s+to\s+(store|pickup)|store\s+distance|deadhead|drive\s+to\s+(store|pickup))(?![A-Za-z])""",
+        RegexOption.IGNORE_CASE
+    )
+    private val deliveryMilesLabelRegex = Regex(
+        """\b(delivery\s+(distance|miles)|delivery\s*:|miles\s+to\s+(customer|delivery|drop-?off)|distance\s+to\s+(customer|delivery|drop-?off)|drop-?off\s+(distance|miles)|to\s+(customer|drop-?off))(?![A-Za-z])""",
+        RegexOption.IGNORE_CASE
+    )
+    private val totalMilesLabelRegex = Regex(
+        """\b(total\s+(distance|miles)|trip\s+(distance|miles)|overall\s+(distance|miles)|round\s+trip)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    /**
+     * Miles figure for a label: same line ("3.2 mi to store",
+     * "Pickup distance: 3.2 mi"), else the next line when that line is
+     * just a miles figure (label stacked over value).
+     */
+    private fun labeledMiles(lines: List<String>, label: Regex): Double? {
+        for (i in lines.indices) {
+            if (!label.containsMatchIn(lines[i])) continue
+            milesRegex.find(lines[i])?.let { m ->
+                val v = m.groupValues[1].toDoubleOrNull()
+                if (v != null && v > 0.0 && v <= 500.0) return v
+            }
+            // "Total miles 17.0" / "17.0 total miles": label carries the
+            // unit, value is bare. Never a dollar amount.
+            if (lines[i].contains(Regex("""\b(miles|distance)\b""", RegexOption.IGNORE_CASE))) {
+                val bare = Regex("""(?<!\$)\b(\d+(?:\.\d+)?)\b""").findAll(lines[i])
+                    .mapNotNull { it.groupValues[1].toDoubleOrNull() }
+                    .firstOrNull { it > 0.0 && it <= 500.0 }
+                if (bare != null) return bare
+            }
+            val next = lines.getOrNull(i + 1)?.trim() ?: continue
+            // Stacked value: "3.2 mi", or bare decimal "3.2" (a bare
+            // integer under a label could be an item count — skip it).
+            if (next.matches(Regex("""\d+(?:\.\d+)?\s*(?:mi|miles)""", RegexOption.IGNORE_CASE))) {
+                val v = milesRegex.find(next)?.groupValues?.get(1)?.toDoubleOrNull()
+                if (v != null && v > 0.0 && v <= 500.0) return v
+            }
+            if (next.matches(Regex("""\d+\.\d+"""))) {
+                val v = next.toDoubleOrNull()
+                if (v != null && v > 0.0 && v <= 500.0) return v
+            }
+        }
+        return null
+    }
+
+    /**
+     * Split miles into to-store / delivery / total from labelled lines.
+     * - both legs labelled, no total: total = leg sum (verdict on sum,
+     *   so deadhead counts against the offer)
+     * - total labelled + one leg: other leg = total - leg, when sane
+     * - one leg only, no labelled total: leg kept for the announcement,
+     *   total left to parseMiles — the other figure might already be
+     *   the whole trip, so it is never added on top by guessing
+     * - nothing labelled: empty, plain miles behaviour unchanged
+     */
+    fun parseMilesBreakdown(text: String): MilesBreakdown {
+        val lines = text.lines().filter { it.isNotBlank() }
+        val toStore = labeledMiles(lines, toStoreLabelRegex)
+        val delivery = labeledMiles(lines, deliveryMilesLabelRegex)
+        val total = labeledMiles(lines, totalMilesLabelRegex)
+        return when {
+            total != null && toStore != null && delivery == null && total > toStore ->
+                MilesBreakdown(toStore, total - toStore, total)
+            total != null && delivery != null && toStore == null && total > delivery ->
+                MilesBreakdown(total - delivery, delivery, total)
+            total != null ->
+                MilesBreakdown(toStore, delivery, total)
+            toStore != null && delivery != null ->
+                MilesBreakdown(toStore, delivery, toStore + delivery)
+            else ->
+                MilesBreakdown(toStore, delivery, null)
+        }
+    }
+
+    /**
+     * Fallback total miles: a total/trip-labelled figure, else the
+     * largest unlabeled figure. Leg-labelled lines (to store, delivery
+     * distance) never count here — "distance to store 0.6" used to win
+     * on the word "distance" and produce impossible $/mile.
+     */
     fun parseMiles(text: String): Double? {
-        var first: Double? = null
+        var largest: Double? = null
         for (line in text.lines()) {
+            if (toStoreLabelRegex.containsMatchIn(line)) continue
+            if (deliveryMilesLabelRegex.containsMatchIn(line)) continue
             val m = milesRegex.find(line) ?: continue
             val v = m.groupValues[1].toDoubleOrNull() ?: continue
             if (v <= 0.0 || v > 500.0) continue
-            if (first == null) first = v
             if (milesLabelRegex.containsMatchIn(line)) return v
+            // Unlabeled: trip miles beat distance-to-store, which is the
+            // smaller figure that caused flicker/impossible $/mile.
+            if (largest == null || v > largest) largest = v
         }
-        return first
+        return largest
     }
 
     /** First US street address found in the text, or null. */

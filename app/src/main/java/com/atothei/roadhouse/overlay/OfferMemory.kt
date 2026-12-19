@@ -30,7 +30,10 @@ data class OfferMemoryRecord(
     val tip: Double? = null,
     val incentive: Double? = null,
     val grandTotal: Double? = null,
-    val perMileGrand: Double? = null
+    val perMileGrand: Double? = null,
+    val milesToStore: Double? = null,
+    val deliveryMiles: Double? = null,
+    val totalMiles: Double? = null
 )
 
 /**
@@ -249,6 +252,9 @@ object OfferMemory {
             if (r.incentive != null) put("incentive", r.incentive) else put("incentive", JSONObject.NULL)
             if (r.grandTotal != null) put("grand_total", r.grandTotal) else put("grand_total", JSONObject.NULL)
             if (r.perMileGrand != null) put("per_mile_grand", r.perMileGrand) else put("per_mile_grand", JSONObject.NULL)
+            if (r.milesToStore != null) put("miles_to_store", r.milesToStore) else put("miles_to_store", JSONObject.NULL)
+            if (r.deliveryMiles != null) put("delivery_miles", r.deliveryMiles) else put("delivery_miles", JSONObject.NULL)
+            if (r.totalMiles != null) put("total_miles", r.totalMiles) else put("total_miles", JSONObject.NULL)
             put("verdict", r.verdict.name)
             put("outcome", r.outcome.name)
             put("stops", JSONArray(r.stops))
@@ -288,7 +294,10 @@ object OfferMemory {
             tip = if (obj.isNull("tip")) null else obj.optDouble("tip"),
             incentive = if (obj.isNull("incentive")) null else obj.optDouble("incentive"),
             grandTotal = if (obj.isNull("grand_total")) null else obj.optDouble("grand_total"),
-            perMileGrand = if (obj.isNull("per_mile_grand")) null else obj.optDouble("per_mile_grand")
+            perMileGrand = if (obj.isNull("per_mile_grand")) null else obj.optDouble("per_mile_grand"),
+            milesToStore = if (obj.isNull("miles_to_store")) null else obj.optDouble("miles_to_store"),
+            deliveryMiles = if (obj.isNull("delivery_miles")) null else obj.optDouble("delivery_miles"),
+            totalMiles = if (obj.isNull("total_miles")) null else obj.optDouble("total_miles")
         )
     }
 

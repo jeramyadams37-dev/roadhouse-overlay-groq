@@ -352,5 +352,60 @@
             android:layout_marginTop="8dp"
             android:text="@string/btn_open_accessibility" />
 
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="My stores & merchants"
+            android:textStyle="bold"
+            android:textSize="18sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Save the stores you shop. When an offer from a saved store appears, Overlay adds your road miles to that store to the delivery miles and figures $/mile on the total." />
+
+        <Button
+            android:id="@+id/btn_find_stores"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Find stores & restaurants near me" />
+
+        <LinearLayout
+            android:id="@+id/layout_nearby_stores"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+
+        <EditText
+            android:id="@+id/input_store_name"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:hint="Store name (e.g. Walmart Springfield #3210)"
+            android:inputType="text" />
+
+        <Button
+            android:id="@+id/btn_add_store_here"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Add store at my current location" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="Saved stores (tap to delete)"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:id="@+id/layout_saved_stores"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+
     </LinearLayout>
 </ScrollView>
