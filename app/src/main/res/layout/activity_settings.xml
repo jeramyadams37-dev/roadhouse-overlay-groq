@@ -356,7 +356,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="24dp"
-            android:text="My stores & merchants"
+            android:text="My stores &amp; merchants"
             android:textStyle="bold"
             android:textSize="18sp" />
 
@@ -371,7 +371,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="Find stores & restaurants near me" />
+            android:text="Find stores &amp; restaurants near me" />
 
         <LinearLayout
             android:id="@+id/layout_nearby_stores"
