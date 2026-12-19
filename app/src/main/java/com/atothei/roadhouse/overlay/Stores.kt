@@ -68,19 +68,44 @@ object Stores {
         }
     }
 
-    /** Save (or update same-name) a store. Returns the new list. */
+    /**
+     * Save a store. Identity is name + location, NOT name alone:
+     * chains (McDonald's, Taco Bell) have several pickup locations
+     * with the same name, and saving a second one must not erase
+     * the first. Re-saving the same spot updates it in place.
+     */
     fun save(context: Context, store: SavedStore): List<SavedStore> {
-        val current = list(context).filterNot {
-            normalize(it.name) == normalize(store.name)
-        } + store
+        val current = mergeSaved(list(context), store)
         write(context, current)
         return current
     }
 
-    fun delete(context: Context, name: String): List<SavedStore> {
-        val current = list(context).filterNot { normalize(it.name) == normalize(name) }
+    /** Delete one saved location (same-name siblings stay). */
+    fun delete(context: Context, store: SavedStore): List<SavedStore> {
+        val current = removeSaved(list(context), store)
         write(context, current)
         return current
+    }
+
+    // Pure list ops (unit-tested).
+    fun mergeSaved(current: List<SavedStore>, store: SavedStore): List<SavedStore> =
+        current.filterNot { sameLocation(it, store) } + store
+
+    fun removeSaved(current: List<SavedStore>, store: SavedStore): List<SavedStore> =
+        current.filterNot { sameLocation(it, store) }
+
+    /** Same chain name at (nearly) the same spot — within ~150 m. */
+    fun sameLocation(a: SavedStore, b: SavedStore): Boolean =
+        normalize(a.name) == normalize(b.name) &&
+            haversineMiles(a.lat, a.lon, b.lat, b.lon) < 0.1
+
+    fun haversineMiles(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+        val dLat = Math.toRadians(lat2 - lat1)
+        val dLon = Math.toRadians(lon2 - lon1)
+        val a = kotlin.math.sin(dLat / 2) * kotlin.math.sin(dLat / 2) +
+            kotlin.math.cos(Math.toRadians(lat1)) * kotlin.math.cos(Math.toRadians(lat2)) *
+            kotlin.math.sin(dLon / 2) * kotlin.math.sin(dLon / 2)
+        return 3958.8 * 2 * kotlin.math.atan2(kotlin.math.sqrt(a), kotlin.math.sqrt(1 - a))
     }
 
     private fun write(context: Context, stores: List<SavedStore>) {
@@ -113,8 +138,16 @@ object Stores {
      * "Walmart Springfield" needs both words). Longest name wins ties.
      * Null when nothing matches — caller falls back to screen legs.
      */
-    fun match(screenText: String, stores: List<SavedStore>): SavedStore? {
-        if (stores.isEmpty()) return null
+    fun match(screenText: String, stores: List<SavedStore>): SavedStore? =
+        matchCandidates(screenText, stores).firstOrNull()
+
+    /**
+     * All best-tier matches. Several entries means a chain saved at
+     * multiple locations — caller picks the nearest to live GPS
+     * (see nearest) instead of guessing the first saved.
+     */
+    fun matchCandidates(screenText: String, stores: List<SavedStore>): List<SavedStore> {
+        if (stores.isEmpty()) return emptyList()
         val screen = normalize(screenText)
         val screenWords = screen.split(" ").toSet()
         val screenNumbers = Regex("\\d{3,}").findAll(screen).map { it.value }.toSet()
@@ -124,14 +157,20 @@ object Stores {
             nums.any { it in screenNumbers } &&
                 normalize(store.name).split(" ").firstOrNull() in screenWords
         }
-        if (byNumber.isNotEmpty()) return byNumber.maxByOrNull { it.name.length }
-
-        val byName = stores.filter { store ->
+        val pool = if (byNumber.isNotEmpty()) byNumber else stores.filter { store ->
             val words = normalize(store.name).split(" ").filter { it.length >= 3 }
             words.isNotEmpty() && words.all { it in screenWords }
         }
-        return byName.maxByOrNull { it.name.length }
+        if (pool.isEmpty()) return emptyList()
+        // Longest name is the most specific tier; keep every location
+        // in that tier (duplicate chain names) for nearest-picking.
+        val longest = pool.maxOf { it.name.length }
+        return pool.filter { it.name.length == longest }
     }
+
+    /** Nearest candidate to the driver's live GPS, or null if none. */
+    fun nearest(candidates: List<SavedStore>, lat: Double, lon: Double): SavedStore? =
+        candidates.minByOrNull { haversineMiles(lat, lon, it.lat, it.lon) }
 
     // ---- verdict math on total miles (pure, unit-tested) ----
 
@@ -158,6 +197,38 @@ object Stores {
         return LegVerdict(
             toStore = toStore,
             delivery = delivery,
+            total = total,
+            perMile = perMile,
+            verdict = if (perMile >= floor) Verdict.TAKE else Verdict.SKIP
+        )
+    }
+
+    /**
+     * Platform-aware legs. Spark/Instacart printed miles are the
+     * store-to-customer leg, so deadhead adds on top. DoorDash
+     * printed miles already count the drive to the merchant, so
+     * adding deadhead again would double-count it — there the
+     * printed total is split into to-store + delivery instead.
+     * Inconsistent DoorDash figures (routed to-store well past the
+     * printed total) return null: caller keeps screen-only speech.
+     */
+    fun legVerdictForPlatform(
+        platformTag: String,
+        pay: Double?,
+        toStore: Double?,
+        screenMiles: Double?,
+        floor: Double
+    ): LegVerdict? {
+        if (platformTag != "doordash") return legVerdict(pay, toStore, screenMiles, floor)
+        if (pay == null || toStore == null || screenMiles == null) return null
+        if (pay <= 0.0 || toStore < 0.0 || screenMiles <= 0.0) return null
+        if (toStore > screenMiles + 1.0) return null
+        val total = maxOf(screenMiles, toStore)
+        val perMile = pay / total
+        if (perMile > OfferParser.MAX_SANE_PER_MILE) return null
+        return LegVerdict(
+            toStore = toStore,
+            delivery = maxOf(0.0, total - toStore),
             total = total,
             perMile = perMile,
             verdict = if (perMile >= floor) Verdict.TAKE else Verdict.SKIP
@@ -258,7 +329,7 @@ object Stores {
         val filter =
             "nwr[\"shop\"~\"^(supermarket|department_store|wholesale|convenience|general|chemist|alcohol|bakery|deli|pet|florist|doityourself|electronics|mobile_phone)$\"][\"name\"](around:$radius,$lat,$lon);" +
             "nwr[\"amenity\"~\"^(restaurant|fast_food|cafe|bar|pub|pharmacy|fuel)$\"][\"name\"](around:$radius,$lat,$lon);"
-        val query = "[out:json][timeout:25];($filter);out center 150;"
+        val query = "[out:json][timeout:25];($filter);out center 500;"
         for (url in OVERPASS_URLS) {
             val result = tryMirror(url, query, lat, lon)
             if (result != null) return result
@@ -306,12 +377,12 @@ object Stores {
                 if (name.isBlank()) continue
                 val ref = tags.optString("ref")
                 val label = if (ref.isNotBlank() && !name.contains(ref)) "$name #$ref" else name
-                val miles = GasStations.haversineMiles(lat, lon, elLat, elLon)
+                val miles = haversineMiles(lat, lon, elLat, elLon)
                 val dedupe = normalize(label) + "|" + "%.2f".format(Locale.US, elLat)
                 if (!seen.add(dedupe)) continue
                 found.add(NearbyStore(label, elLat, elLon, miles))
             }
-            found.sortedBy { it.miles }.take(25)
+            found.sortedBy { it.miles }.take(60)
         } catch (e: Exception) {
             null
         }

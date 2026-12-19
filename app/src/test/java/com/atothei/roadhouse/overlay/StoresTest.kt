@@ -59,4 +59,40 @@ class StoresTest {
         assertTrue(spoken, spoken.contains("Grand total $31.83"))
         assertTrue(spoken, spoken.contains("Skip it"))
     }
+
+    @Test fun chainLocationsBothKept() {
+        val mcd1 = SavedStore("McDonald's", 39.80, -89.65)
+        val mcd2 = SavedStore("McDonald's", 39.72, -89.70)
+        var list = Stores.mergeSaved(emptyList(), mcd1)
+        list = Stores.mergeSaved(list, mcd2)
+        assertEquals(2, list.size)
+        // Re-saving the same spot updates, does not duplicate.
+        list = Stores.mergeSaved(list, mcd1)
+        assertEquals(2, list.size)
+        // Deleting one location leaves the other.
+        list = Stores.removeSaved(list, mcd1)
+        assertEquals(listOf(mcd2), list)
+    }
+    @Test fun nearestChainLocationPicked() {
+        val mcd1 = SavedStore("McDonald's", 39.80, -89.65)
+        val mcd2 = SavedStore("McDonald's", 39.72, -89.70)
+        val cands = Stores.matchCandidates("McDonald's\n8.50 4.2 mi", listOf(mcd1, mcd2))
+        assertEquals(2, cands.size)
+        assertEquals(mcd2, Stores.nearest(cands, 39.73, -89.69))
+    }
+    @Test fun doorDashMilesNotDoubleCounted() {
+        // DoorDash printed 8.0 mi already includes 3.0 to merchant.
+        val legs = Stores.legVerdictForPlatform("doordash", 16.0, 3.0, 8.0, 2.0)!!
+        assertEquals(8.0, legs.total, 0.001)
+        assertEquals(5.0, legs.delivery, 0.001)
+        assertEquals(2.0, legs.perMile, 0.001)
+        assertEquals(Verdict.TAKE, legs.verdict)
+    }
+    @Test fun doorDashInconsistentFallsBack() {
+        assertNull(Stores.legVerdictForPlatform("doordash", 16.0, 12.0, 8.0, 2.0))
+    }
+    @Test fun sparkStillAddsDeadhead() {
+        val legs = Stores.legVerdictForPlatform("spark", 16.0, 3.0, 8.0, 2.0)!!
+        assertEquals(11.0, legs.total, 0.001)
+    }
 }

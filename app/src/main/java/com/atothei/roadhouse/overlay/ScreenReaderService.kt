@@ -436,16 +436,20 @@ class ScreenReaderService : AccessibilityService() {
         // falls back to the exact v13 announcement below. Signature
         // and cooldown are claimed first so async routing can't
         // double-speak the same offer.
-        val savedStore = Stores.match(read.text, Stores.list(ctx))
-        if (savedStore != null && LocationHelper.hasLocationPermission(ctx)) {
+        // Chain merchants may be saved at several locations; the
+        // nearest one to live GPS is the pickup that counts.
+        val candidates = Stores.matchCandidates(read.text, Stores.list(ctx))
+        if (candidates.isNotEmpty() && LocationHelper.hasLocationPermission(ctx)) {
             lastSpokenSignature = signature
             lastSpokenMs = now
             LocationHelper.oneShot(ctx) { fix ->
-                if (fix == null) {
+                val savedStore = if (fix == null) null
+                    else Stores.nearest(candidates, fix.first, fix.second)
+                if (fix == null || savedStore == null) {
                     announceOffer(ctx, hook, read, result, display, tag, key, label, floor, null)
                 } else {
                     Stores.routeMilesToStore(fix.first, fix.second, savedStore) { routed ->
-                        val legs = Stores.legVerdict(result.pay, routed, result.miles, floor)
+                        val legs = Stores.legVerdictForPlatform(tag, result.pay, routed, result.miles, floor)
                         announceOffer(ctx, hook, read, result, display, tag, key, label, floor, legs)
                     }
                 }

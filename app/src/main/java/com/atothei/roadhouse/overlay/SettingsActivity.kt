@@ -372,10 +372,14 @@ class SettingsActivity : AppCompatActivity() {
             return
         }
         for (store in stores) {
+            // Same-name chain locations get coordinates in the label
+            // so the driver can tell (and delete) the right one.
+            val dup = stores.count { Stores.normalize(it.name) == Stores.normalize(store.name) } > 1
             box.addView(Button(this).apply {
-                text = "${store.name}  ✕"
+                text = if (dup) "${store.name} (%.3f, %.3f)  ✕".format(store.lat, store.lon)
+                       else "${store.name}  ✕"
                 setOnClickListener {
-                    Stores.delete(this@SettingsActivity, store.name)
+                    Stores.delete(this@SettingsActivity, store)
                     refreshSavedStores()
                     Toast.makeText(this@SettingsActivity, "Removed ${store.name}.", Toast.LENGTH_SHORT).show()
                 }
