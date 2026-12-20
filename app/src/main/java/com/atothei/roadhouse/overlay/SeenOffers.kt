@@ -70,6 +70,8 @@ object SeenOffers {
         source: String,
         breakdown: PayBreakdown = PayBreakdown()
     ): SeenOffer? {
+        // Junk reads never logged (see OfferMemory.append).
+        if (pay == null || miles == null || perMile == null) return null
         return try {
             val (date, time) = DeliveryLog.nowParts()
             val offer = SeenOffer(
@@ -99,13 +101,17 @@ object SeenOffers {
             for (i in arr.length() - 1 downTo 0) {
                 val obj = arr.optJSONObject(i) ?: continue
                 if (offer.createdAtMs - obj.optLong("created_at_ms", 0L) >= 3L * 60L * 1000L) break
+                // Same platform+store+grand within 3 min = same offer,
+                // regardless of miles/address flicker.
                 val sameOffer = obj.optString("platform") == platformTag &&
                     obj.optString("store_key") == storeKey &&
                     !obj.isNull("pay") && pay != null &&
-                    kotlin.math.abs(obj.optDouble("pay") - pay) <= 0.01 &&
-                    (if (obj.isNull("address")) null else obj.optString("address")) == address
-                if (sameOffer && obj.optString("outcome", "UNKNOWN") == "UNKNOWN") {
-                    val kept = offer.copy(id = obj.optString("id"))
+                    kotlin.math.abs(obj.optDouble("pay") - pay) <= 0.01
+                if (sameOffer) {
+                    val keptOutcome = try {
+                        OfferOutcome.valueOf(obj.optString("outcome", "UNKNOWN"))
+                    } catch (e: Exception) { OfferOutcome.UNKNOWN }
+                    val kept = offer.copy(id = obj.optString("id"), outcome = keptOutcome)
                     arr.put(i, toJson(kept))
                     File(context.filesDir, FILE_NAME).writeText(arr.toString(2))
                     return kept
@@ -257,7 +263,7 @@ object SeenOffers {
             put("store_key", o.storeKey)
             put("store_label", o.storeLabel)
             if (o.pay != null) put("pay", o.pay) else put("pay", JSONObject.NULL)
-            if (o.miles != null) put("miles", o.miles) else put("miles", JSONObject.NULL)
+            if (o.miles != null) put("miles", Math.round(o.miles * 10.0) / 10.0) else put("miles", JSONObject.NULL)
             if (o.perMile != null) put("per_mile", o.perMile) else put("per_mile", JSONObject.NULL)
             put("address", o.address ?: JSONObject.NULL)
             if (o.base != null) put("base", o.base) else put("base", JSONObject.NULL)

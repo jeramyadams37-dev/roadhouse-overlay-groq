@@ -59,24 +59,41 @@ object OfferMemory {
      * that now stands in the log (existing id when deduped).
      */
     fun append(context: Context, record: OfferMemoryRecord): OfferMemoryRecord {
+        // Junk reads (manual check on a non-offer screen: pay/miles/
+        // perMile null) are never logged, unless the driver explicitly
+        // recorded an outcome. Watch path already gated this; manual
+        // check paths (voice/card) appended unconditionally.
+        if ((record.pay == null || record.miles == null || record.perMile == null) &&
+            record.outcome == OfferOutcome.UNKNOWN
+        ) return record
         try {
             val arr = readAll(context)
-            val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+            // Age from full logged_at/id timestamp: date+time is only
+            // HH:mm, which aged a 16:53:29 entry to 16:53:00 and broke
+            // the 3-minute window early (log Dec 19 re-logged 16:56).
+            val fmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ", Locale.US)
             val now = Date().time
             for (i in arr.length() - 1 downTo 0) {
                 val obj = arr.optJSONObject(i) ?: continue
                 val at = try {
-                    fmt.parse("${obj.optString("date")} ${obj.optString("time")}")?.time
+                    fmt.parse(obj.optString("logged_at").ifBlank { obj.optString("id") })?.time
                 } catch (e: Exception) { null } ?: continue
                 if (now - at >= 3L * 60L * 1000L) break
+                // Same platform+store+grand within 3 min = same offer,
+                // regardless of miles flicker or first-stop parsing.
                 val sameOffer = obj.optString("platform") == record.platform &&
                     obj.optString("store_key") == record.storeKey &&
                     !obj.isNull("pay") && record.pay != null &&
-                    kotlin.math.abs(obj.optDouble("pay") - record.pay) <= 0.01 &&
-                    (obj.optJSONArray("stops")?.optString(0) ?: "") ==
-                        (record.stops.firstOrNull() ?: "")
-                if (sameOffer && obj.optString("outcome", "UNKNOWN") == "UNKNOWN") {
-                    val kept = record.copy(id = obj.optString("id"))
+                    kotlin.math.abs(obj.optDouble("pay") - record.pay) <= 0.01
+                if (sameOffer) {
+                    val keptOutcome = try {
+                        OfferOutcome.valueOf(obj.optString("outcome", "UNKNOWN"))
+                    } catch (e: Exception) { OfferOutcome.UNKNOWN }
+                    val kept = record.copy(
+                        id = obj.optString("id"),
+                        outcome = if (keptOutcome != OfferOutcome.UNKNOWN) keptOutcome
+                            else record.outcome
+                    )
                     arr.put(i, toJson(kept))
                     File(context.filesDir, FILE_NAME).writeText(arr.toString(2))
                     return kept
@@ -235,6 +252,9 @@ object OfferMemory {
 
     fun newId(): String = isoNow()
 
+    /** Logged miles to 1 decimal (routed legs were 6.102128822995763). */
+    fun round1(v: Double): Double = Math.round(v * 10.0) / 10.0
+
     private fun toJson(r: OfferMemoryRecord): JSONObject {
         return JSONObject().apply {
             put("id", r.id)
@@ -245,16 +265,16 @@ object OfferMemory {
             put("store_key", r.storeKey)
             put("store_label", r.storeLabel)
             if (r.pay != null) put("pay", r.pay) else put("pay", JSONObject.NULL)
-            if (r.miles != null) put("miles", r.miles) else put("miles", JSONObject.NULL)
+            if (r.miles != null) put("miles", round1(r.miles)) else put("miles", JSONObject.NULL)
             if (r.perMile != null) put("per_mile", r.perMile) else put("per_mile", JSONObject.NULL)
             if (r.base != null) put("base", r.base) else put("base", JSONObject.NULL)
             if (r.tip != null) put("tip", r.tip) else put("tip", JSONObject.NULL)
             if (r.incentive != null) put("incentive", r.incentive) else put("incentive", JSONObject.NULL)
             if (r.grandTotal != null) put("grand_total", r.grandTotal) else put("grand_total", JSONObject.NULL)
             if (r.perMileGrand != null) put("per_mile_grand", r.perMileGrand) else put("per_mile_grand", JSONObject.NULL)
-            if (r.milesToStore != null) put("miles_to_store", r.milesToStore) else put("miles_to_store", JSONObject.NULL)
-            if (r.deliveryMiles != null) put("delivery_miles", r.deliveryMiles) else put("delivery_miles", JSONObject.NULL)
-            if (r.totalMiles != null) put("total_miles", r.totalMiles) else put("total_miles", JSONObject.NULL)
+            if (r.milesToStore != null) put("miles_to_store", round1(r.milesToStore)) else put("miles_to_store", JSONObject.NULL)
+            if (r.deliveryMiles != null) put("delivery_miles", round1(r.deliveryMiles)) else put("delivery_miles", JSONObject.NULL)
+            if (r.totalMiles != null) put("total_miles", round1(r.totalMiles)) else put("total_miles", JSONObject.NULL)
             put("verdict", r.verdict.name)
             put("outcome", r.outcome.name)
             put("stops", JSONArray(r.stops))

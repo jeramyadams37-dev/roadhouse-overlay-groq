@@ -88,7 +88,7 @@ object OfferParser {
     private val moneyRegex =
         Regex("""\$(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)""")
     private val milesRegex =
-        Regex("""(\d+(?:\.\d+)?)\s*(?:mi|miles)\b""", RegexOption.IGNORE_CASE)
+        Regex("""(\d+(?:\.\d+)?)\s*(?:miles|mi)(?![A-Za-z])""", RegexOption.IGNORE_CASE)
     private val payLabelRegex =
         Regex("""(total|pay|earn|payout|guaranteed|estimated)""", RegexOption.IGNORE_CASE)
     private val milesLabelRegex =
@@ -424,7 +424,7 @@ object OfferParser {
     // ---- pay breakdown: base + tip + incentive = grand total ----
 
     private val baseLabelRegex = Regex(
-        """\b(base\s*pay|base|delivery\s*pay|trip\s*pay|order\s*pay|batch\s*pay|guaranteed\s*base)\b""",
+        """\b(base\s*pay|base\s*fare|base|delivery\s*pay|delivery\s*earnings|trip\s*pay|trip\s*fare|order\s*pay|batch\s*pay|guaranteed\s*base|fare)\b""",
         RegexOption.IGNORE_CASE
     )
     private val tipLabelRegex = Regex(
@@ -494,14 +494,21 @@ object OfferParser {
      */
     fun parseBreakdown(text: String): PayBreakdown {
         val lines = text.lines().filter { it.isNotBlank() }
-        var base = labeledAmount(lines, baseLabelRegex)
-        var tip = labeledAmount(lines, tipLabelRegex)
-        var incentive = labeledAmount(lines, incentiveLabelRegex)
+        // "Estimated total $16.24 includes tip" is the headline, not a
+        // tip line: amount-after-label would hand the total to "tip"
+        // (real log Dec 19: tip == grand_total, base always null).
+        val partSkip = { line: String ->
+            line.contains("includes", ignoreCase = true) ||
+                line.contains("including", ignoreCase = true)
+        }
+        var base = labeledAmount(lines, baseLabelRegex, partSkip)
+        var tip = labeledAmount(lines, tipLabelRegex, partSkip)
+        var incentive = labeledAmount(lines, incentiveLabelRegex, partSkip)
         // Total search keeps original adjacency; component-only lines
         // and grocery order totals never count as driver-pay total.
         // A combined line ("total $26.16 includes incentive $5") is
         // allowed: amount-after-label picks the right figure.
-        val total = labeledAmount(lines, totalLabelRegex) { line ->
+        var total = labeledAmount(lines, totalLabelRegex) { line ->
             isOrderValueLine(line) ||
                 (totalLabelRegex.find(line)?.let { m ->
                     // label is really a component label, e.g. "base pay"
@@ -519,6 +526,28 @@ object OfferParser {
                 if (base != null && kotlin.math.abs(base!! - total) <= 0.01) base = null
                 else if (tip != null && kotlin.math.abs(tip!! - total) <= 0.01) tip = null
                 else if (incentive != null && kotlin.math.abs(incentive!! - total) <= 0.01) incentive = null
+            }
+        }
+        // Headline-as-tip (Spark log Dec 19): tip equals the printed
+        // total, or tip is the only/largest amount with no base found.
+        // That figure is the headline total, not a tip. With an
+        // incentive also shown, tip+incentive == headline means the
+        // "tip" figure is really base+tip combined — drop the label,
+        // keep incentive + "plus other pay", never invent tip=total.
+        // No labelled total + incentive present: tip+incentive may be
+        // genuine parts summing to grand — do not reclassify then.
+        val headline = total ?: if (incentive == null) parsePay(text) else null
+        if (tip != null && base == null && headline != null) {
+            when {
+                kotlin.math.abs(tip!! - headline) <= 0.01 -> {
+                    if (total == null) total = tip
+                    tip = null
+                }
+                incentive != null &&
+                    kotlin.math.abs(tip!! + incentive!! - headline) <= 0.51 -> {
+                    if (total == null) total = headline
+                    tip = null
+                }
             }
         }
         val parts = listOfNotNull(base, tip, incentive)
@@ -659,13 +688,16 @@ object OfferParser {
             // likewise not authoritative (old code returned it first
             // and beat the real trip miles further down the card).
             if (Regex("""\b(away|from you)\b""", RegexOption.IGNORE_CASE).containsMatchIn(line)) continue
-            val m = milesRegex.find(line) ?: continue
-            val v = m.groupValues[1].toDoubleOrNull() ?: continue
-            if (v <= 0.0 || v > 500.0) continue
-            if (milesLabelRegex.containsMatchIn(line)) return v
-            // Unlabeled: trip miles beat distance-to-store, which is the
-            // smaller figure that caused flicker/impossible $/mile.
-            if (largest == null || v > largest) largest = v
+            // Every figure on the line: "49 min \u2022 9.8 mi" must pick
+            // 9.8 (minutes/items/stops are never miles; unit adjacency
+            // in milesRegex already rejects "49 min" / "27 items").
+            for (m in milesRegex.findAll(line)) {
+                val v = m.groupValues[1].toDoubleOrNull() ?: continue
+                if (v <= 0.0 || v > 500.0) continue
+                if (milesLabelRegex.containsMatchIn(line)) return v
+                if (largest == null || v > largest!!) largest = v
+            }
+            // Unlabeled largest: trip miles beat distance-to-store.
         }
         return largest
     }

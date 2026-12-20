@@ -149,7 +149,8 @@ object Stores {
     fun matchCandidates(screenText: String, stores: List<SavedStore>): List<SavedStore> {
         if (stores.isEmpty()) return emptyList()
         val screen = normalize(screenText)
-        val screenWords = screen.split(" ").toSet()
+        val screenWordsList = screen.split(" ")
+        val screenWords = screenWordsList.toSet()
         val screenNumbers = Regex("\\d{3,}").findAll(screen).map { it.value }.toSet()
 
         val byNumber = stores.filter { store ->
@@ -162,10 +163,26 @@ object Stores {
             words.isNotEmpty() && words.all { it in screenWords }
         }
         if (pool.isEmpty()) return emptyList()
-        // Longest name is the most specific tier; keep every location
-        // in that tier (duplicate chain names) for nearest-picking.
-        val longest = pool.maxOf { it.name.length }
-        return pool.filter { it.name.length == longest }
+        // Batch/list screens name several stores. Longest-name-wins
+        // picked a later-listed store (County Market over Schnucks)
+        // for every offer on the screen, reusing its route. The
+        // store named FIRST on the screen is this offer's pickup;
+        // within that name keep every saved location (chain) for
+        // nearest-picking. Number matches keep longest-name tier.
+        if (byNumber.isNotEmpty()) {
+            val longest = pool.maxOf { it.name.length }
+            return pool.filter { it.name.length == longest }
+        }
+        fun firstPos(store: SavedStore): Int {
+            val words = normalize(store.name).split(" ").filter { it.length >= 3 }
+            return words.minOfOrNull { w ->
+                val i = screenWordsList.indexOf(w); if (i < 0) Int.MAX_VALUE else i
+            } ?: Int.MAX_VALUE
+        }
+        val earliest = pool.minOf { firstPos(it) }
+        val firstTier = pool.filter { firstPos(it) == earliest }
+        val longestFirst = firstTier.maxOf { it.name.length }
+        return firstTier.filter { it.name.length == longestFirst }
     }
 
     /** Nearest candidate to the driver's live GPS, or null if none. */
@@ -237,6 +254,11 @@ object Stores {
 
     // ---- routing: GPS -> saved store road miles (OSRM, cached) ----
 
+    /** Pure cache key (unit-tested): driver GPS ~1km + store identity+coords. */
+    fun routeCacheKey(lat: Double, lon: Double, store: SavedStore): String =
+        "${normalize(store.name)}|${"%.4f".format(Locale.US, store.lat)}|${"%.4f".format(Locale.US, store.lon)}" +
+            "|${"%.2f".format(Locale.US, lat)}|${"%.2f".format(Locale.US, lon)}"
+
     private data class CacheEntry(val miles: Double, val atMs: Long)
     private val routeCache = HashMap<String, CacheEntry>()
 
@@ -252,7 +274,11 @@ object Stores {
         store: SavedStore,
         callback: (Double?) -> Unit
     ) {
-        val key = "${normalize(store.name)}|${"%.2f".format(Locale.US, lat)}|${"%.2f".format(Locale.US, lon)}"
+        // Key includes the STORE's coordinates, not just its name:
+        // same-name chain locations (and a wrong-name match) must
+        // never share a cached route (log Dec 19: identical
+        // to-store miles reused across different stores).
+        val key = routeCacheKey(lat, lon, store)
         synchronized(routeCache) {
             val hit = routeCache[key]
             if (hit != null && System.currentTimeMillis() - hit.atMs < CACHE_MS) {
