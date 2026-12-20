@@ -527,14 +527,14 @@ object OfferParser {
         // and grocery order totals never count as driver-pay total.
         // A combined line ("total $26.16 includes incentive $5") is
         // allowed: amount-after-label picks the right figure.
-        var total = labeledAmount(lines, totalLabelRegex) { line ->
+        var total = labeledAmount(lines, totalLabelRegex, skipLine = { line ->
             isOrderValueLine(line) ||
                 (totalLabelRegex.find(line)?.let { m ->
                     // label is really a component label, e.g. "base pay"
                     baseLabelRegex.containsMatchIn(line) &&
                         !line.contains("total", ignoreCase = true)
                 } ?: false)
-        }
+        })
         // Headline-total-as-part: a part equal to the printed total
         // while other parts also exist is the total re-read under a
         // part label ("Delivery pay $26.16" + tip + incentive, total
