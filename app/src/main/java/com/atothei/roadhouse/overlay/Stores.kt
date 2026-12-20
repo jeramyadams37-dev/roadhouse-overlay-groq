@@ -199,7 +199,7 @@ object Stores {
             delivery = delivery,
             total = total,
             perMile = perMile,
-            verdict = if (perMile >= floor) Verdict.TAKE else Verdict.SKIP
+            verdict = if (Math.round(perMile * 100.0) / 100.0 >= floor) Verdict.TAKE else Verdict.SKIP
         )
     }
 
@@ -231,7 +231,7 @@ object Stores {
             delivery = maxOf(0.0, total - toStore),
             total = total,
             perMile = perMile,
-            verdict = if (perMile >= floor) Verdict.TAKE else Verdict.SKIP
+            verdict = if (Math.round(perMile * 100.0) / 100.0 >= floor) Verdict.TAKE else Verdict.SKIP
         )
     }
 

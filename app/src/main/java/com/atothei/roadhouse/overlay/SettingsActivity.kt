@@ -125,6 +125,7 @@ class SettingsActivity : AppCompatActivity() {
             Toast.makeText(this, "Delivery log cleared.", Toast.LENGTH_SHORT).show()
         }
         findViewById<Button>(R.id.btn_export_offers).setOnClickListener { exportOffers() }
+        findViewById<Button>(R.id.btn_share_offer_log).setOnClickListener { shareOfferLog() }
         findViewById<Button>(R.id.btn_clear_offers).setOnClickListener {
             OfferMemory.clear(this)
             refreshCounts()
@@ -323,6 +324,21 @@ class SettingsActivity : AppCompatActivity() {
             putExtra(Intent.EXTRA_TEXT, json)
         }
         startActivity(Intent.createChooser(intent, "Share offer history"))
+    }
+
+    /** Share the last 50 offer-log entries (full history can exceed share limits). */
+    private fun shareOfferLog() {
+        val all = OfferMemory.readAll(this)
+        val recent = org.json.JSONArray()
+        for (i in maxOf(0, all.length() - 50) until all.length()) {
+            all.optJSONObject(i)?.let { recent.put(it) }
+        }
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/json"
+            putExtra(Intent.EXTRA_SUBJECT, "RoadHouse Overlay offer log (last 50)")
+            putExtra(Intent.EXTRA_TEXT, recent.toString(2))
+        }
+        startActivity(Intent.createChooser(intent, "Share offer log"))
     }
 
     private fun exportNotes() {

@@ -416,6 +416,14 @@
             android:textSize="18sp" />
 
         <Button
+            android:id="@+id/btn_share_offer_log"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:minHeight="56dp"
+            android:text="Share offer log (last 50)" />
+
+        <Button
             android:id="@+id/btn_restart_tutorial"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

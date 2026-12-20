@@ -92,7 +92,7 @@ object OfferParser {
     private val payLabelRegex =
         Regex("""(total|pay|earn|payout|guaranteed|estimated)""", RegexOption.IGNORE_CASE)
     private val milesLabelRegex =
-        Regex("""(total|distance|trip|drive)""", RegexOption.IGNORE_CASE)
+        Regex("""(total|trip)""", RegexOption.IGNORE_CASE)
 
     private val streetSuffix =
         """(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Lane|Ln|Drive|Dr|Court|Ct|Way|Place|Pl|Highway|Hwy|Circle|Cir|Terrace|Ter|Parkway|Pkwy|Trail|Trl|Loop|Square|Sq)"""
@@ -123,7 +123,9 @@ object OfferParser {
         val address = parseAddress(screenText.replace('\n', ' '))
         val verdict = when {
             perMile == null -> Verdict.UNKNOWN
-            perMile >= floor -> Verdict.TAKE
+            // Compare at spoken cent precision: $1.996/mi is spoken
+            // "$2.00 a mile" and must not then say "below your $2.00 floor".
+            Math.round(perMile * 100.0) / 100.0 >= floor -> Verdict.TAKE
             else -> Verdict.SKIP
         }
         val note = when {
@@ -144,10 +146,16 @@ object OfferParser {
     /** "Base $18.00, tip $12.00, incentive $5.00. " — only parts shown. */
     fun breakdownSpeech(b: PayBreakdown): String {
         if (!b.hasBreakdown) return ""
+        val sum = listOfNotNull(b.base, b.tip, b.incentive).sum()
+        // Parts that add up to MORE than the grand total are a misread
+        // (headline total re-read as a part). Never speak math that
+        // doesn't add up — grand total alone is honest.
+        if (b.grandTotal != null && sum > b.grandTotal + 0.51) return ""
         val parts = mutableListOf<String>()
         if (b.base != null) parts.add("Base ${money(b.base)}")
         if (b.tip != null) parts.add("tip ${money(b.tip)}")
         if (b.incentive != null) parts.add("incentive ${money(b.incentive)}")
+        if (b.grandTotal != null && b.grandTotal > sum + 0.51) parts.add("plus other pay")
         return parts.joinToString(", ") + ". "
     }
 
@@ -374,19 +382,33 @@ object OfferParser {
             if (amounts.size == 1) pay = amounts[0]
             BatchStop(address, miles, pay)
         }
-        val totalMiles = base.miles
-            ?: stops.mapNotNull { it.miles }.takeIf { it.isNotEmpty() }?.sum()
-        val perMile = if (base.pay != null && totalMiles != null && totalMiles > 0) {
+        val stopMiles = stops.mapNotNull { it.miles }
+        val stopSum = if (stopMiles.size == stops.size && stopMiles.size > 1) stopMiles.sum() else null
+        // Per-stop miles with no printed trip total: base.miles is just
+        // the largest single stop, so the batch total is the stop sum.
+        // A printed total (labelled, or >= stop sum) always wins.
+        val totalMiles = when {
+            base.miles != null && stopSum != null && stopSum > base.miles * 1.2 -> stopSum
+            else -> base.miles ?: stopSum
+        }
+        val rawPerMile = if (base.pay != null && totalMiles != null && totalMiles > 0) {
             base.pay / totalMiles
         } else {
             null
         }
+        // Same miles-sanity hold as check(): batch path must not
+        // resurrect an impossible $/mile check() already held.
+        val milesUnclear = rawPerMile != null &&
+            (rawPerMile > MAX_SANE_PER_MILE || (totalMiles!! < 1.0 && base.pay!! > 15.0))
+        val perMile = if (milesUnclear) null else rawPerMile
         val verdict = when {
             perMile == null -> Verdict.UNKNOWN
-            perMile >= floor -> Verdict.TAKE
+            Math.round(perMile * 100.0) / 100.0 >= floor -> Verdict.TAKE
             else -> Verdict.SKIP
         }
         val note = when {
+            milesUnclear ->
+                "Miles unclear on this screen — the reading looks too short for the pay. Check the trip miles before deciding."
             base.pay == null && totalMiles == null ->
                 "I can't see a pay amount or miles on this screen. Open the offer first, then check again."
             base.pay == null -> "I can see the miles but not the pay on this screen."
@@ -428,12 +450,24 @@ object OfferParser {
      * line is just an amount (apps often stack label over value).
      * Promo lines ("earn up to $100", "was $x") never count.
      */
-    private fun labeledAmount(lines: List<String>, label: Regex): Double? {
+    private fun labeledAmount(
+        lines: List<String>,
+        label: Regex,
+        skipLine: (String) -> Boolean = { false }
+    ): Double? {
         for (i in lines.indices) {
             val line = lines[i]
             if (line.contains("up to", ignoreCase = true)) continue
-            if (!label.containsMatchIn(line)) continue
-            amountOn(line)?.let { return it }
+            if (skipLine(line)) continue
+            val m = label.find(line) ?: continue
+            // Amount AFTER the label, not first on the line: combined
+            // rows like "Estimated total $26.16 includes incentive
+            // $5.00" or "Tip $8.00, base pay $13.16" otherwise hand
+            // every label the first figure on the line.
+            amountOn(line.substring(m.range.last + 1))?.let { return it }
+            // Stacked value must be the ORIGINAL next line. Filtering
+            // lines first (old total search) glued a label to a later
+            // component amount and invented a total.
             val next = lines.getOrNull(i + 1)?.trim() ?: continue
             if (next.matches(Regex("""\$[\d,]+(?:\.\d{1,2})?"""))) {
                 amountOn(next)?.let { return it }
@@ -441,6 +475,13 @@ object OfferParser {
         }
         return null
     }
+
+    /** Grocery/order values are not driver pay. */
+    private fun isOrderValueLine(line: String): Boolean =
+        Regex(
+            """\b(order|item|items|merchandise|grocery|groceries|subtotal)\b[^$]*\btotal\b|\bsubtotal\b""",
+            RegexOption.IGNORE_CASE
+        ).containsMatchIn(line)
 
     /**
      * Parse base/tip/incentive/total lines. Rules, never double-count:
@@ -453,22 +494,42 @@ object OfferParser {
      */
     fun parseBreakdown(text: String): PayBreakdown {
         val lines = text.lines().filter { it.isNotBlank() }
-        // Total line must not be a component line ("base pay" is not total).
-        val totalLines = lines.filter {
-            !baseLabelRegex.containsMatchIn(it) &&
-                !tipLabelRegex.containsMatchIn(it) &&
-                !incentiveLabelRegex.containsMatchIn(it)
+        var base = labeledAmount(lines, baseLabelRegex)
+        var tip = labeledAmount(lines, tipLabelRegex)
+        var incentive = labeledAmount(lines, incentiveLabelRegex)
+        // Total search keeps original adjacency; component-only lines
+        // and grocery order totals never count as driver-pay total.
+        // A combined line ("total $26.16 includes incentive $5") is
+        // allowed: amount-after-label picks the right figure.
+        val total = labeledAmount(lines, totalLabelRegex) { line ->
+            isOrderValueLine(line) ||
+                (totalLabelRegex.find(line)?.let { m ->
+                    // label is really a component label, e.g. "base pay"
+                    baseLabelRegex.containsMatchIn(line) &&
+                        !line.contains("total", ignoreCase = true)
+                } ?: false)
         }
-        val base = labeledAmount(lines, baseLabelRegex)
-        val tip = labeledAmount(lines, tipLabelRegex)
-        val incentive = labeledAmount(lines, incentiveLabelRegex)
-        val total = labeledAmount(totalLines, totalLabelRegex)
+        // Headline-total-as-part: a part equal to the printed total
+        // while other parts also exist is the total re-read under a
+        // part label ("Delivery pay $26.16" + tip + incentive, total
+        // $26.16). Drop that part; summing it double-counts.
+        if (total != null) {
+            val others = listOfNotNull(base, tip, incentive).count { it > 0.0 }
+            if (others >= 2) {
+                if (base != null && kotlin.math.abs(base!! - total) <= 0.01) base = null
+                else if (tip != null && kotlin.math.abs(tip!! - total) <= 0.01) tip = null
+                else if (incentive != null && kotlin.math.abs(incentive!! - total) <= 0.01) incentive = null
+            }
+        }
         val parts = listOfNotNull(base, tip, incentive)
         val sum = if (parts.isEmpty()) null else parts.sum()
         return when {
+            // Printed total is authoritative. Old maxOf(total, sum)
+            // inflated grand total whenever parts were misread high,
+            // so spoken parts + grand + $/mile never added up.
             sum != null && total != null ->
-                PayBreakdown(base, tip, incentive, grandTotal = maxOf(total, sum),
-                    partial = total > sum + 0.51)
+                PayBreakdown(base, tip, incentive, grandTotal = total,
+                    partial = kotlin.math.abs(total - sum) > 0.51)
             sum != null ->
                 PayBreakdown(base, tip, incentive, grandTotal = sum,
                     partial = tip == null && incentive == null)
@@ -489,6 +550,7 @@ object OfferParser {
         for (line in text.lines()) {
             if (line.contains("up to", ignoreCase = true)) continue
             if (line.contains("was", ignoreCase = true)) continue
+            if (isOrderValueLine(line)) continue
             for (m in moneyRegex.findAll(line)) {
                 val v = m.groupValues[1].replace(",", "").toDoubleOrNull() ?: continue
                 if (v <= 0.0 || v > 500.0) continue
@@ -521,15 +583,18 @@ object OfferParser {
      */
     private fun labeledMiles(lines: List<String>, label: Regex): Double? {
         for (i in lines.indices) {
-            if (!label.containsMatchIn(lines[i])) continue
-            milesRegex.find(lines[i])?.let { m ->
+            val labelMatch = label.find(lines[i]) ?: continue
+            // Miles figure after the label (combined rows again);
+            // fall back to whole line for "3.2 mi to store" form.
+            val afterLabel = lines[i].substring(labelMatch.range.last + 1)
+            (milesRegex.find(afterLabel) ?: milesRegex.find(lines[i]))?.let { m ->
                 val v = m.groupValues[1].toDoubleOrNull()
                 if (v != null && v > 0.0 && v <= 500.0) return v
             }
             // "Total miles 17.0" / "17.0 total miles": label carries the
             // unit, value is bare. Never a dollar amount.
             if (lines[i].contains(Regex("""\b(miles|distance)\b""", RegexOption.IGNORE_CASE))) {
-                val bare = Regex("""(?<!\$)\b(\d+(?:\.\d+)?)\b""").findAll(lines[i])
+                val bare = Regex("""(?<!\$)\b(\d+(?:\.\d+)?)\b""").findAll(afterLabel)
                     .mapNotNull { it.groupValues[1].toDoubleOrNull() }
                     .firstOrNull { it > 0.0 && it <= 500.0 }
                 if (bare != null) return bare
@@ -589,6 +654,11 @@ object OfferParser {
         for (line in text.lines()) {
             if (toStoreLabelRegex.containsMatchIn(line)) continue
             if (deliveryMilesLabelRegex.containsMatchIn(line)) continue
+            // "0.8 mi away" / "2.1 mi from you" is distance TO the
+            // store, never the trip. A bare "Distance 0.6 mi" line is
+            // likewise not authoritative (old code returned it first
+            // and beat the real trip miles further down the card).
+            if (Regex("""\b(away|from you)\b""", RegexOption.IGNORE_CASE).containsMatchIn(line)) continue
             val m = milesRegex.find(line) ?: continue
             val v = m.groupValues[1].toDoubleOrNull() ?: continue
             if (v <= 0.0 || v > 500.0) continue

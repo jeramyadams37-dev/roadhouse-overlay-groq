@@ -157,6 +157,7 @@ class ScreenReaderService : AccessibilityService() {
 
         @Volatile
         private var lastSpokenSignature: String = ""
+        private var lastExtractedLine: String = ""
 
         /** Last address whose arrival notes were spoken, to avoid repeats. */
         @Volatile
@@ -449,7 +450,17 @@ class ScreenReaderService : AccessibilityService() {
                     announceOffer(ctx, hook, read, result, display, tag, key, label, floor, null)
                 } else {
                     Stores.routeMilesToStore(fix.first, fix.second, savedStore) { routed ->
-                        val legs = Stores.legVerdictForPlatform(tag, result.pay, routed, result.miles, floor)
+                        // Screen miles may already include a labelled
+                        // to-store leg (legs summed / total labelled).
+                        // Adding GPS deadhead on top of that total
+                        // double-counts it — pass the delivery leg.
+                        // DoorDash printed miles are the total, keep as-is.
+                        val screenMilesForLegs = if (tag == "doordash") result.miles
+                            else result.milesBreakdown.delivery
+                                ?: if (result.milesBreakdown.toStore != null && result.miles != null)
+                                    result.miles - result.milesBreakdown.toStore
+                                else result.miles
+                        val legs = Stores.legVerdictForPlatform(tag, result.pay, routed, screenMilesForLegs, floor)
                         announceOffer(ctx, hook, read, result, display, tag, key, label, floor, legs)
                     }
                 }
@@ -606,6 +617,7 @@ class ScreenReaderService : AccessibilityService() {
         if (root == null || appPackage.isEmpty()) {
             return ScreenRead(ReadStatus.NO_APP_WINDOW, "", foregroundPackage, now)
         }
+        lastExtractedLine = ""
         try {
             extractText(root, sb, seen)
         } finally {
@@ -645,7 +657,12 @@ class ScreenReaderService : AccessibilityService() {
             desc.isNotEmpty() -> desc
             else -> ""
         }
-        if (line.isNotEmpty() && seen.add(line)) {
+        // Dedupe only CONSECUTIVE repeats (parent/child echo). A
+        // global set dropped legit repeats — e.g. stacked
+        // "Base pay / $5.00 / Tip / $5.00" lost the second $5.00,
+        // and identical stop miles vanished.
+        if (line.isNotEmpty() && line != lastExtractedLine) {
+            lastExtractedLine = line
             sb.append(line).append('\n')
         }
         for (i in 0 until node.childCount) {
