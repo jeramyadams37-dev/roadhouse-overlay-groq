@@ -453,7 +453,8 @@ object OfferParser {
     private fun labeledAmount(
         lines: List<String>,
         label: Regex,
-        skipLine: (String) -> Boolean = { false }
+        skipLine: (String) -> Boolean = { false },
+        restrictIncludes: Boolean = false
     ): Double? {
         for (i in lines.indices) {
             val line = lines[i]
@@ -464,7 +465,27 @@ object OfferParser {
             // rows like "Estimated total $26.16 includes incentive
             // $5.00" or "Tip $8.00, base pay $13.16" otherwise hand
             // every label the first figure on the line.
-            amountOn(line.substring(m.range.last + 1))?.let { return it }
+            val afterLabel = line.substring(m.range.last + 1)
+            if (restrictIncludes &&
+                Regex("""\binclud\w*\b""", RegexOption.IGNORE_CASE).containsMatchIn(line)
+            ) {
+                // Part label on an "includes" headline line: only an
+                // amount immediately after the label is that part
+                // ("includes incentive $5.00", "includes tip $8.00").
+                // "includes tip" with no amount, or "includes tip,
+                // incentive $5.00", must not hand the headline total
+                // (or the next part's amount) to tip — that was the
+                // Dec 19 log bug (tip == grand_total). No stacked
+                // value either: the next line could be the total.
+                val imm = Regex(
+                    """^\s*(?:included|including)?\s*[:\-]?\s*\$(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)""",
+                    RegexOption.IGNORE_CASE
+                ).find(afterLabel)
+                val v = imm?.groupValues?.get(1)?.replace(",", "")?.toDoubleOrNull()
+                if (v != null && v > 0.0 && v <= 500.0) return v
+                continue
+            }
+            amountOn(afterLabel)?.let { return it }
             // Stacked value must be the ORIGINAL next line. Filtering
             // lines first (old total search) glued a label to a later
             // component amount and invented a total.
@@ -495,15 +516,13 @@ object OfferParser {
     fun parseBreakdown(text: String): PayBreakdown {
         val lines = text.lines().filter { it.isNotBlank() }
         // "Estimated total $16.24 includes tip" is the headline, not a
-        // tip line: amount-after-label would hand the total to "tip"
-        // (real log Dec 19: tip == grand_total, base always null).
-        val partSkip = { line: String ->
-            line.contains("includes", ignoreCase = true) ||
-                line.contains("including", ignoreCase = true)
-        }
-        var base = labeledAmount(lines, baseLabelRegex, partSkip)
-        var tip = labeledAmount(lines, tipLabelRegex, partSkip)
-        var incentive = labeledAmount(lines, incentiveLabelRegex, partSkip)
+        // tip line (real log Dec 19: tip == grand_total, base null).
+        // But "includes incentive $5.00" on the same combined row IS
+        // a real part — restrictIncludes accepts only an amount
+        // immediately after the part label on such lines.
+        var base = labeledAmount(lines, baseLabelRegex, restrictIncludes = true)
+        var tip = labeledAmount(lines, tipLabelRegex, restrictIncludes = true)
+        var incentive = labeledAmount(lines, incentiveLabelRegex, restrictIncludes = true)
         // Total search keeps original adjacency; component-only lines
         // and grocery order totals never count as driver-pay total.
         // A combined line ("total $26.16 includes incentive $5") is
