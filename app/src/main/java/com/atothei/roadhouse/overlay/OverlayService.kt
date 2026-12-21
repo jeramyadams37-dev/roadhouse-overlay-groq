@@ -118,6 +118,14 @@ class OverlayService : Service(), VoiceManager.Listener, VoiceCommandHandler.Out
                 showCard("Delivery logged", message, listOf("hide"))
             }
         }
+        // Trip detection: an acceptance or completion read from the
+        // delivery app's screen was logged; say so once.
+        ScreenReaderService.onTripDetected = { message ->
+            mainHandler.post {
+                speak(message)
+                showCard("Trip update", message, listOf("hide"))
+            }
+        }
         ScreenReaderService.setSpeakOffers(Prefs.isSpeakNewOffers(this))
         ScreenReaderService.setAcceptTapLogging(Prefs.isAcceptTapLogging(this))
         createNotificationChannel()
@@ -140,6 +148,7 @@ class OverlayService : Service(), VoiceManager.Listener, VoiceCommandHandler.Out
         ScreenReaderService.onArrivalNotes = null
         ScreenReaderService.onHomeArrival = null
         ScreenReaderService.onAcceptTapLogged = null
+        ScreenReaderService.onTripDetected = null
         ScreenReaderService.setSpeakOffers(false)
         ScreenReaderService.setAcceptTapLogging(false)
         bubblePulse?.cancel()

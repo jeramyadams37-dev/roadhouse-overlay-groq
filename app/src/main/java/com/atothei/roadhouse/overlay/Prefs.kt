@@ -41,10 +41,14 @@ object Prefs {
     private const val KEY_BUBBLE_X = "bubble_x"
     private const val KEY_BUBBLE_Y = "bubble_y"
     private const val KEY_TUTORIAL_SEEN = "tutorial_seen"
+    private const val KEY_WEEKLY_GOAL = "weekly_goal"
+    private const val KEY_COST_PER_MILE = "cost_per_mile"
+    private const val KEY_TRIP_DETECTION = "trip_detection"
 
     const val DEFAULT_FLOOR = 1.00
     const val DEFAULT_MPG = 25.0
     const val DEFAULT_FUEL_PRICE = 3.50
+    const val DEFAULT_WEEKLY_GOAL = 600.0
     const val DEFAULT_WEATHER_CITY = "Petersburg, IL"
 
     @Volatile
@@ -126,6 +130,48 @@ object Prefs {
 
     fun setDailyGoal(context: Context, goal: Double) {
         prefs(context).edit().putFloat(KEY_DAILY_GOAL, goal.toFloat()).apply()
+    }
+
+    /** Weekly earnings goal in dollars, for the Earnings goal bar. Default $600. */
+    fun getWeeklyGoal(context: Context): Double =
+        prefs(context).getFloat(KEY_WEEKLY_GOAL, DEFAULT_WEEKLY_GOAL.toFloat()).toDouble()
+
+    fun setWeeklyGoal(context: Context, goal: Double) {
+        prefs(context).edit().putFloat(KEY_WEEKLY_GOAL, goal.toFloat()).apply()
+    }
+
+    /**
+     * Cost per mile in dollars for the Earnings view. A positive value
+     * stored from Settings wins; 0/unset means auto — fuel price / MPG,
+     * the same derivation FuelMath uses, so the number matches the fuel
+     * math the driver already sees.
+     */
+    fun getCostPerMile(context: Context): Double {
+        val stored = prefs(context).getFloat(KEY_COST_PER_MILE, 0f).toDouble()
+        if (stored > 0.0) return stored
+        val mpg = getMpg(context)
+        return if (mpg > 0) getFuelPrice(context) / mpg else 0.0
+    }
+
+    /** Raw stored cost-per-mile override; 0 means auto (fuel-derived). */
+    fun getCostPerMileOverride(context: Context): Double =
+        prefs(context).getFloat(KEY_COST_PER_MILE, 0f).toDouble()
+
+    fun setCostPerMile(context: Context, cost: Double) {
+        prefs(context).edit().putFloat(KEY_COST_PER_MILE, cost.toFloat()).apply()
+    }
+
+    /**
+     * Trip-state detection from delivery-app screens (v18). ON by
+     * default — Jeramy asked for accepted/completed detection — and
+     * the driver can turn it off here. Read-only: it watches screen
+     * wording on window changes and logs; it never taps anything.
+     */
+    fun isTripDetection(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_TRIP_DETECTION, true)
+
+    fun setTripDetection(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_TRIP_DETECTION, enabled).apply()
     }
 
     /** yyyy-MM-dd the goal-reached nudge was last spoken (once per day max). */

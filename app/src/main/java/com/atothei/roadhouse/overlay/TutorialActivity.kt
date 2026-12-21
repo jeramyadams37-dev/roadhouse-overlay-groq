@@ -111,6 +111,12 @@ class TutorialActivity : AppCompatActivity() {
                     "• \"Weather\" / \"Gas near me\" / \"Remind me…\""
             ),
             Step(
+                "Earnings",
+                "Tap Earnings on the main screen for your numbers — today and this week: gross, miles, cost per mile, profit and margin, all figured from your delivery log on this phone.\n\n" +
+                    "The week view has a goal bar: your gross against your weekly goal — $600 unless you change it in Settings. There's a daily goal in Settings too.\n\n" +
+                    "Overlay also reads the delivery app's screens to keep those numbers honest: when it sees you accepted an offer, the trip is logged as accepted at the offer value, and when the app shows the trip complete — with final pay, when it shows it — your earnings update to the real number. Offers you only saw never count, and it never taps anything for you."
+            ),
+            Step(
                 "Your data stays yours",
                 "Offer log, earnings, and mileage live on your phone — never sent to a backend.\n\n" +
                     "Location is one-shot at offer time to figure store miles, never continuous tracking.\n\n" +

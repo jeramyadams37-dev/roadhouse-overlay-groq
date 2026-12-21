@@ -77,6 +77,11 @@
             android:label="@string/review_title" />
 
         <activity
+            android:name=".EarningsActivity"
+            android:exported="false"
+            android:label="@string/earnings_title" />
+
+        <activity
             android:name=".CameraActivity"
             android:exported="false"
             android:label="@string/camera_title"

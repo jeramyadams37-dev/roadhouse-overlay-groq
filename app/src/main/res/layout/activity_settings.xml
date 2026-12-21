@@ -58,6 +58,36 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
+            android:text="@string/settings_weekly_goal_label"
+            android:textStyle="bold" />
+
+        <EditText
+            android:id="@+id/input_weekly_goal"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:hint="@string/settings_weekly_goal_hint"
+            android:inputType="numberDecimal" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="@string/settings_cost_per_mile_label"
+            android:textStyle="bold" />
+
+        <EditText
+            android:id="@+id/input_cost_per_mile"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:hint="@string/settings_cost_per_mile_hint"
+            android:inputType="numberDecimal" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
             android:text="@string/settings_mpg_label"
             android:textStyle="bold" />
 
@@ -142,6 +172,13 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
             android:text="@string/settings_accept_tap_label" />
+
+        <Switch
+            android:id="@+id/switch_trip_detection"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="@string/settings_trip_detection_label" />
 
         <TextView
             android:layout_width="wrap_content"

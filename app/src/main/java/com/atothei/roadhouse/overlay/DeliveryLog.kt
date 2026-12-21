@@ -16,7 +16,9 @@ data class DeliveryEntry(
     val pay: Double?,
     val miles: Double?,
     val perMile: Double?,
-    val address: String?
+    val address: String?,
+    val status: String? = null,
+    val finalPay: Double? = null
 )
 
 /**
@@ -39,6 +41,8 @@ object DeliveryLog {
                 if (entry.miles != null) put("miles", entry.miles) else put("miles", JSONObject.NULL)
                 if (entry.perMile != null) put("per_mile", entry.perMile) else put("per_mile", JSONObject.NULL)
                 put("address", entry.address ?: JSONObject.NULL)
+                if (entry.status != null) put("status", entry.status) else put("status", JSONObject.NULL)
+                if (entry.finalPay != null) put("final_pay", entry.finalPay) else put("final_pay", JSONObject.NULL)
                 put("source", "roadhouse-overlay-v1")
                 put("logged_at", isoNow())
             }
@@ -123,6 +127,75 @@ object DeliveryLog {
             File(context.filesDir, FILE_NAME).delete()
         } catch (e: Exception) {
             false
+        }
+    }
+
+    /** All entries as data objects, oldest first. */
+    fun entries(context: Context): List<DeliveryEntry> {
+        val out = mutableListOf<DeliveryEntry>()
+        val arr = readAll(context)
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            out.add(
+                DeliveryEntry(
+                    date = obj.optString("date"),
+                    time = obj.optString("time"),
+                    platform = obj.optString("platform"),
+                    pay = if (obj.isNull("pay")) null else obj.optDouble("pay"),
+                    miles = if (obj.isNull("miles")) null else obj.optDouble("miles"),
+                    perMile = if (obj.isNull("per_mile")) null else obj.optDouble("per_mile"),
+                    address = if (obj.isNull("address")) null else obj.optString("address"),
+                    status = if (obj.isNull("status")) null else obj.optString("status"),
+                    finalPay = if (obj.isNull("final_pay")) null else obj.optDouble("final_pay")
+                )
+            )
+        }
+        return out
+    }
+
+    /**
+     * The newest entry for a platform that is accepted but not yet
+     * completed, logged within the last 16 hours — the trip currently
+     * running. Older than that is stale (an abandoned detection), never
+     * matched against a later completion screen.
+     */
+    fun openEntry(context: Context, platformTag: String): DeliveryEntry? {
+        val now = System.currentTimeMillis()
+        val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+        return entries(context).lastOrNull { e ->
+            Platforms.tagFromDisplay(e.platform) == platformTag &&
+                e.status == "accepted" &&
+                (try {
+                    fmt.parse("${e.date} ${e.time}")?.time
+                } catch (ex: Exception) {
+                    null
+                }?.let { now - it in 0 until 16L * 60L * 60L * 1000L } == true)
+        }
+    }
+
+    /**
+     * Mark the open accepted entry for a platform completed, storing
+     * the platform's final pay when the completion screen showed one.
+     * Returns the entry as it stood, or null when nothing was open.
+     */
+    fun completeOpen(context: Context, platformTag: String, finalPay: Double?): DeliveryEntry? {
+        return try {
+            val open = openEntry(context, platformTag) ?: return null
+            val arr = readAll(context)
+            var changed = false
+            for (i in arr.length() - 1 downTo 0) {
+                val obj = arr.optJSONObject(i) ?: continue
+                if (Platforms.tagFromDisplay(obj.optString("platform")) != platformTag) continue
+                if (obj.optString("status") != "accepted") continue
+                obj.put("status", "completed")
+                if (finalPay != null) obj.put("final_pay", finalPay)
+                changed = true
+                break
+            }
+            if (changed) File(context.filesDir, FILE_NAME).writeText(arr.toString(2))
+            if (changed) open else null
+        } catch (e: Exception) {
+            null
         }
     }
 

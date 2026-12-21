@@ -78,6 +78,9 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btn_review_offers).setOnClickListener {
             startActivity(Intent(this, OfferReviewActivity::class.java))
         }
+        findViewById<Button>(R.id.btn_earnings).setOnClickListener {
+            startActivity(Intent(this, EarningsActivity::class.java))
+        }
     }
 
     /** End-of-shift summary dialog — pure code math on today's log. */

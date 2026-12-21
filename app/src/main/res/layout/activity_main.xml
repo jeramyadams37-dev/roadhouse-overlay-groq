@@ -126,5 +126,12 @@
             android:layout_marginTop="8dp"
             android:text="@string/btn_review_offers" />
 
+        <Button
+            android:id="@+id/btn_earnings"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/btn_earnings" />
+
     </LinearLayout>
 </ScrollView>

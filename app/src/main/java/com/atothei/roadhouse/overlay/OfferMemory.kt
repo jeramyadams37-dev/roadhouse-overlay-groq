@@ -10,7 +10,7 @@ import java.util.Locale
 import java.util.TimeZone
 
 /** Outcome the driver recorded for a checked offer. */
-enum class OfferOutcome { TOOK, SKIPPED, UNKNOWN }
+enum class OfferOutcome { TOOK, SKIPPED, UNKNOWN, COMPLETED }
 
 data class OfferMemoryRecord(
     val id: String,
@@ -228,6 +228,8 @@ object OfferMemory {
             return when (m.outcome) {
                 OfferOutcome.TOOK ->
                     "You took this offer before — $payPart for $milesPart."
+                OfferOutcome.COMPLETED ->
+                    "You took this offer before and finished it — $payPart for $milesPart."
                 OfferOutcome.SKIPPED ->
                     "You skipped this offer last time — $payPart for $milesPart."
                 OfferOutcome.UNKNOWN ->
@@ -241,6 +243,8 @@ object OfferMemory {
             return when (s.outcome) {
                 OfferOutcome.TOOK ->
                     "You've seen this store before — last time you took a $payPart, $milesPart offer here."
+                OfferOutcome.COMPLETED ->
+                    "You've seen this store before — last time you completed a $payPart, $milesPart offer here."
                 OfferOutcome.SKIPPED ->
                     "You've seen this store before — last time you skipped a $payPart, $milesPart offer here."
                 OfferOutcome.UNKNOWN ->

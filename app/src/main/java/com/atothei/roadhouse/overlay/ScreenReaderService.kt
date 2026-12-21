@@ -41,6 +41,12 @@ import android.view.accessibility.AccessibilityWindowInfo
  *   minutes) to the delivery log. When off, click events are never
  *   subscribed and taps do nothing at all. Neither exception ever
  *   auto-accepts or auto-declines anything.
+ * - trip-state detection (Prefs.isTripDetection, ON by default, can be
+ *   turned off in Settings): on window changes in a delivery app, screen
+ *   wording that shows an offer was accepted (or a trip started) logs
+ *   the fresh seen offer as accepted, and a completion screen marks it
+ *   completed at the platform's final pay when shown. Read-only like
+ *   everything else here — it never taps anything.
  */
 class ScreenReaderService : AccessibilityService() {
 
@@ -148,6 +154,22 @@ class ScreenReaderService : AccessibilityService() {
         /** Called by OverlayService when a "take me home" navigation arrives. */
         @Volatile
         var onHomeArrival: (() -> Unit)? = null
+
+        /** Called by OverlayService when trip detection logs an acceptance/completion. */
+        @Volatile
+        var onTripDetected: ((String) -> Unit)? = null
+
+        @Volatile
+        private var lastTripCheckMs: Long = 0
+
+        @Volatile
+        private var lastTripSignature: String = ""
+
+        @Volatile
+        private var lastTripMs: Long = 0
+
+        private const val TRIP_CHECK_THROTTLE_MS = 15_000L
+        private const val TRIP_REPEAT_MS = 10L * 60L * 1000L
 
         @Volatile
         private var lastDetectAttemptMs: Long = 0
@@ -272,6 +294,7 @@ class ScreenReaderService : AccessibilityService() {
             maybeDetectOffer(event)
             maybeDetectArrival(event)
             maybeDetectHomeArrival(event)
+            maybeDetectTripState(event)
             return
         }
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
@@ -376,7 +399,7 @@ class ScreenReaderService : AccessibilityService() {
         val tag = Platforms.tagFromDisplay(checked.platform)
         val address = checked.stops.firstOrNull()
         val (date, time) = DeliveryLog.nowParts()
-        val entry = DeliveryEntry(date, time, tag, checked.pay, checked.miles, checked.perMile, address)
+        val entry = DeliveryEntry(date, time, tag, checked.pay, checked.miles, checked.perMile, address, status = "accepted")
         when (DeliveryLog.appendIfNew(ctx, entry)) {
             DeliveryLog.LogResult.LOGGED -> {
                 OfferMemory.markOutcome(ctx, checked.id, OfferOutcome.TOOK)
@@ -394,6 +417,39 @@ class ScreenReaderService : AccessibilityService() {
                 hook?.invoke("I couldn't save that delivery. Try logging it by voice.")
             }
         }
+    }
+
+    /**
+     * Trip-state detection (v18): on a window change in a delivery app,
+     * read the screen (the same throttled readFresh() the arrival notes
+     * use) and let TripDetector classify it. An acceptance logs the
+     * fresh seen offer as accepted; a completion screen finalises the
+     * open trip at the platform's final pay when shown. Read-only —
+     * never taps. At most one read per 15 seconds, and the same signal
+     * is not re-applied within 10 minutes. Does nothing when the
+     * Settings toggle is off or the overlay is stopped.
+     */
+    private fun maybeDetectTripState(event: AccessibilityEvent) {
+        val hook = onTripDetected ?: return
+        if (!OverlayService.isRunning) return
+        val ctx = instance ?: return
+        if (!Prefs.isTripDetection(ctx)) return
+        val pkg = event.packageName?.toString() ?: return
+        if (!Platforms.isDeliveryApp(pkg)) return
+        val now = System.currentTimeMillis()
+        if (now - lastTripCheckMs < TRIP_CHECK_THROTTLE_MS) return
+        lastTripCheckMs = now
+        val read = readFresh()
+        if (!read.isOk) return
+        if (read.packageName != pkg) return
+        val signal = TripDetector.classify(read.text)
+        if (signal.kind == TripSignalKind.NONE) return
+        val signature = "$pkg|${signal.kind}|${signal.finalPay ?: ""}"
+        if (signature == lastTripSignature && now - lastTripMs < TRIP_REPEAT_MS) return
+        val message = TripDetector.apply(ctx, pkg, signal) ?: return
+        lastTripSignature = signature
+        lastTripMs = now
+        hook(message)
     }
 
     /**

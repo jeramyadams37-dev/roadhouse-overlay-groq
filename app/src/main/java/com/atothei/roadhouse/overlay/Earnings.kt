@@ -21,7 +21,10 @@ data class EarningsTally(
 /**
  * Earnings tally, computed IN CODE from the local delivery log — never by
  * the model. Today / this week (Monday–Sunday) / this month. An empty range
- * says so plainly instead of inventing numbers.
+ * says so plainly instead of inventing numbers. The log holds only
+ * deliveries the driver took and logged (never merely-seen offers); a
+ * completed trip with a seen final pay counts at final_pay, not at the
+ * accepted value.
  */
 object Earnings {
 
@@ -36,7 +39,12 @@ object Earnings {
             val date = obj.optString("date")
             if (date < from || date > to) continue
             count++
-            if (!obj.isNull("pay")) pay += obj.optDouble("pay")
+            val effectivePay = when {
+                !obj.isNull("final_pay") -> obj.optDouble("final_pay")
+                !obj.isNull("pay") -> obj.optDouble("pay")
+                else -> null
+            }
+            if (effectivePay != null) pay += effectivePay
             if (!obj.isNull("miles")) miles += obj.optDouble("miles")
         }
         val avg = if (miles > 0) pay / miles else null

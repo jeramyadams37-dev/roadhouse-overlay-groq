@@ -26,6 +26,8 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var floorInput: EditText
     private lateinit var weatherCityInput: EditText
     private lateinit var goalInput: EditText
+    private lateinit var weeklyGoalInput: EditText
+    private lateinit var costPerMileInput: EditText
     private lateinit var mpgInput: EditText
     private lateinit var fuelPriceInput: EditText
     private lateinit var voiceSwitch: Switch
@@ -39,6 +41,7 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var tipCount: TextView
     private lateinit var speakSwitch: Switch
     private lateinit var acceptTapSwitch: Switch
+    private lateinit var tripDetectionSwitch: Switch
     private lateinit var offlineVoiceSwitch: Switch
     private lateinit var dictionaryInput: EditText
     private lateinit var modelStatus: TextView
@@ -75,6 +78,8 @@ class SettingsActivity : AppCompatActivity() {
         floorInput = findViewById(R.id.input_floor)
         weatherCityInput = findViewById(R.id.input_weather_city)
         goalInput = findViewById(R.id.input_goal)
+        weeklyGoalInput = findViewById(R.id.input_weekly_goal)
+        costPerMileInput = findViewById(R.id.input_cost_per_mile)
         mpgInput = findViewById(R.id.input_mpg)
         fuelPriceInput = findViewById(R.id.input_fuel_price)
         voiceSwitch = findViewById(R.id.switch_voice)
@@ -89,6 +94,7 @@ class SettingsActivity : AppCompatActivity() {
         speakSwitch = findViewById(R.id.switch_speak_offers)
         speakSwitch.isChecked = Prefs.isSpeakNewOffers(this)
         acceptTapSwitch = findViewById(R.id.switch_accept_tap)
+        tripDetectionSwitch = findViewById(R.id.switch_trip_detection)
         acceptTapSwitch.isChecked = Prefs.isAcceptTapLogging(this)
         offlineVoiceSwitch = findViewById(R.id.switch_offline_voice)
         offlineVoiceSwitch.isChecked = Prefs.isOfflineVoiceEnabled(this)
@@ -101,6 +107,10 @@ class SettingsActivity : AppCompatActivity() {
         keyInput.setText(Prefs.getApiKey(this))
         floorInput.setText("%.2f".format(Prefs.getFloor(this)))
         goalInput.setText(if (Prefs.getDailyGoal(this) > 0) "%.2f".format(Prefs.getDailyGoal(this)) else "")
+        weeklyGoalInput.setText("%.2f".format(Prefs.getWeeklyGoal(this)))
+        val cpmOverride = Prefs.getCostPerMileOverride(this)
+        costPerMileInput.setText(if (cpmOverride > 0) "%.2f".format(cpmOverride) else "")
+        tripDetectionSwitch.isChecked = Prefs.isTripDetection(this)
         mpgInput.setText("%.0f".format(Prefs.getMpg(this)))
         fuelPriceInput.setText("%.2f".format(Prefs.getFuelPrice(this)))
         weatherCityInput.setText(Prefs.getWeatherCity(this))
@@ -240,6 +250,30 @@ class SettingsActivity : AppCompatActivity() {
             return
         }
         Prefs.setDailyGoal(this, goal)
+        val weeklyText = weeklyGoalInput.text.toString().trim()
+        val weeklyGoal = if (weeklyText.isBlank()) Prefs.DEFAULT_WEEKLY_GOAL
+            else weeklyText.toDoubleOrNull()
+        if (weeklyGoal == null || weeklyGoal <= 0.0 || weeklyGoal > 10000.0) {
+            Toast.makeText(
+                this,
+                "Weekly goal must be blank (600) or between 1 and 10,000 dollars.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        Prefs.setWeeklyGoal(this, weeklyGoal)
+        val cpmText = costPerMileInput.text.toString().trim()
+        val cpm = if (cpmText.isBlank()) 0.0 else cpmText.toDoubleOrNull()
+        if (cpm == null || cpm < 0.0 || cpm > 10.0) {
+            Toast.makeText(
+                this,
+                "Cost per mile must be blank (auto) or between 0 and 10 dollars.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        Prefs.setCostPerMile(this, cpm)
+        Prefs.setTripDetection(this, tripDetectionSwitch.isChecked)
         val mpg = mpgInput.text.toString().toDoubleOrNull()
         if (mpg == null || mpg < 1.0 || mpg > 200.0) {
             Toast.makeText(

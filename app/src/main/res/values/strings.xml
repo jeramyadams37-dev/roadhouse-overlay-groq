@@ -30,6 +30,8 @@
     <string name="btn_review_offers">Review offers</string>
     <string name="end_shift_title">End of shift</string>
     <string name="review_title">Review offers</string>
+    <string name="btn_earnings">Earnings</string>
+    <string name="earnings_title">Earnings</string>
 
     <string name="overlay_button_description">RoadHouse Overlay Groq — tap to listen, long-press to check this offer</string>
 
@@ -39,11 +41,16 @@
     <string name="settings_floor_hint">1.00</string>
     <string name="settings_goal_label">Daily earnings goal in dollars (blank = off)</string>
     <string name="settings_goal_hint">150</string>
+    <string name="settings_weekly_goal_label">Weekly earnings goal in dollars (Earnings screen goal bar)</string>
+    <string name="settings_weekly_goal_hint">600</string>
+    <string name="settings_cost_per_mile_label">Cost per mile in dollars (blank = auto from MPG and fuel price)</string>
+    <string name="settings_cost_per_mile_hint">0.14</string>
     <string name="settings_mpg_label">Vehicle MPG (for fuel math)</string>
     <string name="settings_mpg_hint">25</string>
     <string name="settings_fuel_price_label">Fuel price per gallon in dollars</string>
     <string name="settings_fuel_price_hint">3.50</string>
     <string name="settings_accept_tap_label">Log a delivery when you tap Accept in a delivery app (off by default — only when on)</string>
+    <string name="settings_trip_detection_label">Detect accepted and completed trips from delivery-app screens (on by default — reads screens only, never taps anything)</string>
     <string name="seen_count">Offers seen: %1$d</string>
     <string name="btn_export_seen">Share seen offers</string>
     <string name="btn_clear_seen">Clear seen offers</string>
