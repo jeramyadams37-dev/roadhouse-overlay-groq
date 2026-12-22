@@ -36,7 +36,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v3
 
       - name: Unit tests (dictionary + fallback logic)
-        run: ./gradlew testDebugUnitTest --stacktrace
+        run: ./gradlew testFullDebugUnitTest testPlayDebugUnitTest --stacktrace
 
       - name: Restore release keystore
         env:

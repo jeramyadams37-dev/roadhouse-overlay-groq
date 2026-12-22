@@ -31,7 +31,7 @@ jobs:
           echo "${{ secrets.DEBUG_KEYSTORE_BASE64 }}" | base64 -d > debug.keystore
 
       - name: Unit tests (dictionary + fallback logic)
-        run: ./gradlew testDebugUnitTest --stacktrace
+        run: ./gradlew testFullDebugUnitTest --stacktrace
 
       - name: Build debug APK
         # The "full" flavor is the sideload APK (keeps READ_SMS /
