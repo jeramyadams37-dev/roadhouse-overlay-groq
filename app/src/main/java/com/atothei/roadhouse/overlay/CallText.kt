@@ -32,17 +32,25 @@ import androidx.core.content.ContextCompat
  * the Play build must never request a permission its manifest does
  * not declare (READ_SMS / CALL_PHONE are stripped there), while the
  * full build requests all three as before.
+ *
+ * The values are the literal Manifest.permission strings, NOT the
+ * android.Manifest constants: local unit tests compile against
+ * AGP's mockable android.jar, whose Manifest.permission fields are
+ * null at test runtime, so a test comparing against the constants
+ * fails even though the same code is correct on device. Literals
+ * keep this helper honestly unit-testable; the strings are stable
+ * Android API values and never change.
  */
 object CallPermissions {
+    const val CALL_PHONE: String = "android.permission.CALL_PHONE"
+    const val READ_SMS: String = "android.permission.READ_SMS"
+    const val READ_CONTACTS: String = "android.permission.READ_CONTACTS"
+
     fun requested(playBuild: Boolean): List<String> =
         if (playBuild) {
-            listOf(Manifest.permission.READ_CONTACTS)
+            listOf(READ_CONTACTS)
         } else {
-            listOf(
-                Manifest.permission.CALL_PHONE,
-                Manifest.permission.READ_SMS,
-                Manifest.permission.READ_CONTACTS
-            )
+            listOf(CALL_PHONE, READ_SMS, READ_CONTACTS)
         }
 }
 
