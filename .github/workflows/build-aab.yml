@@ -1,0 +1,65 @@
+name: Build signed release AAB
+
+# Play Store bundle for the Overlay. Separate from build-apk.yml (the
+# debug APK workflow), which keeps working untouched. The AAB is signed
+# with Jeramy's own release keystore, supplied through repo secrets;
+# an unsigned bundle is useless for Play, so the run fails loudly at
+# the keystore step if the secret is missing. Signing credentials reach
+# Gradle only as environment variables (see the release signingConfig
+# in app/build.gradle.kts) and only inside this workflow.
+# Download the finished AAB from the run's Artifacts section and
+# upload it to Play Console.
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-aab:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v3
+
+      - name: Unit tests (dictionary + fallback logic)
+        run: ./gradlew testDebugUnitTest --stacktrace
+
+      - name: Restore release keystore
+        env:
+          OVERLAY_KEYSTORE_B64: ${{ secrets.OVERLAY_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$OVERLAY_KEYSTORE_B64" ]; then
+            echo "OVERLAY_KEYSTORE_B64 secret is not set. Add it (plus OVERLAY_KEYSTORE_PASSWORD, OVERLAY_KEY_ALIAS, OVERLAY_KEY_PASSWORD) under Settings -> Secrets and variables -> Actions. See overlay-play-secrets-guide.md."
+            exit 1
+          fi
+          echo "$OVERLAY_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/overlay-release.keystore"
+
+      - name: Build signed release AAB
+        env:
+          OVERLAY_KEYSTORE_PATH: ${{ runner.temp }}/overlay-release.keystore
+          OVERLAY_KEYSTORE_PASSWORD: ${{ secrets.OVERLAY_KEYSTORE_PASSWORD }}
+          OVERLAY_KEY_ALIAS: ${{ secrets.OVERLAY_KEY_ALIAS }}
+          OVERLAY_KEY_PASSWORD: ${{ secrets.OVERLAY_KEY_PASSWORD }}
+        run: ./gradlew bundleRelease --stacktrace
+
+      - name: Verify AAB signature
+        run: |
+          jarsigner -verify -verbose -certs app/build/outputs/bundle/release/app-release.aab > /dev/null
+          echo "AAB signature OK"
+
+      - name: Upload release AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: RoadHouse-Overlay-release-aab
+          path: app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error

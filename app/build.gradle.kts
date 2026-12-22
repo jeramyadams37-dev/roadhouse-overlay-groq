@@ -33,10 +33,28 @@ android {
                 keyPassword = "android"
             }
         }
+        // Release signing for the Play AAB pipeline. Credentials are read
+        // from environment variables that only the build-aab workflow sets
+        // (from repo secrets); when OVERLAY_KEYSTORE_PATH is absent the
+        // config stays empty and local/debug builds are unaffected.
+        create("release") {
+            val ksPath = System.getenv("OVERLAY_KEYSTORE_PATH")
+            if (!ksPath.isNullOrBlank()) {
+                storeFile = file(ksPath)
+                storePassword = System.getenv("OVERLAY_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("OVERLAY_KEY_ALIAS")
+                keyPassword = System.getenv("OVERLAY_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
+            // Sign only when the AAB workflow supplied the keystore env
+            // vars; otherwise the release build stays unsigned, as before.
+            if (!System.getenv("OVERLAY_KEYSTORE_PATH").isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
