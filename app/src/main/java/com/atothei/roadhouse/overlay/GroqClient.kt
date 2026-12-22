@@ -28,20 +28,6 @@ object GroqClient {
     const val MODEL = "openai/gpt-oss-120b"
     private const val ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
 
-    const val SYSTEM_PROMPT = "You are RoadHouse, a voice-first driving assistant for a gig delivery " +
-        "driver. You see the text of whatever app is currently open on the driver's phone — a " +
-        "delivery app, a chat app, a browser, any app. Answer briefly, in plain spoken language, " +
-        "under 40 words unless the driver asks for detail. Answer the driver's question from what " +
-        "is actually on the screen: on a delivery screen, give pay, miles, address, customer " +
-        "notes, item counts; on any other screen, describe or answer from the text that is there. " +
-        "Never invent details the screen does not show. The app computes the dollars-per-mile " +
-        "verdict separately, so do not recommend accepting or declining an offer — just report what " +
-        "the screen says. If the answer is neither on the screen nor in the knowledge card " +
-        "below, say so plainly. The prompt may also include the driver's own logged data, " +
-        "computed on the phone: answer questions about their earnings, miles and deliveries " +
-        "from that data when the screen does not cover them." + "\n\n" + KNOWLEDGE_CARD
-
-
     /**
      * Built-in product knowledge for the screen-ask assistant (v1.0.19).
      * Live testing (Dec 21, 2026) showed the model only described pixels:
@@ -52,13 +38,6 @@ object GroqClient {
      * answers grounded in these facts — and ONLY these facts plus the
      * screen. Keep it tight: it is prompt context on every request.
      */
-    /**
-     * Supplies the driver's own-data digest for ask() when the caller did
-     * not pass one. Set once by OverlayService.onCreate; kept as a hook so
-     * GroqClient stays free of Android/Context dependencies.
-     */
-    var dataContextProvider: (() -> String)? = null
-
     const val KNOWLEDGE_CARD = "KNOWLEDGE CARD - the products on this phone. Answer questions " +
         "about them from this card, even when the screen does not mention them. " +
         "AtotheI is Jeramy Adams's brand: apps built for gig, delivery, rideshare, courier and " +
@@ -84,6 +63,28 @@ object GroqClient {
         "not say the screen gives no recommendation. For the driver's own numbers (earnings, " +
         "miles, taxes), use only what is on the screen; never invent figures that are neither " +
         "on the screen nor in this card."
+
+    const val SYSTEM_PROMPT = "You are RoadHouse, a voice-first driving assistant for a gig delivery " +
+        "driver. You see the text of whatever app is currently open on the driver's phone — a " +
+        "delivery app, a chat app, a browser, any app. Answer briefly, in plain spoken language, " +
+        "under 40 words unless the driver asks for detail. Answer the driver's question from what " +
+        "is actually on the screen: on a delivery screen, give pay, miles, address, customer " +
+        "notes, item counts; on any other screen, describe or answer from the text that is there. " +
+        "Never invent details the screen does not show. The app computes the dollars-per-mile " +
+        "verdict separately, so do not recommend accepting or declining an offer — just report what " +
+        "the screen says. If the answer is neither on the screen nor in the knowledge card " +
+        "below, say so plainly. The prompt may also include the driver's own logged data, " +
+        "computed on the phone: answer questions about their earnings, miles and deliveries " +
+        "from that data when the screen does not cover them." + "\n\n" + KNOWLEDGE_CARD
+
+
+    /**
+     * Supplies the driver's own-data digest for ask() when the caller did
+     * not pass one. Set once by OverlayService.onCreate; kept as a hook so
+     * GroqClient stays free of Android/Context dependencies.
+     */
+    var dataContextProvider: (() -> String)? = null
+
 
     interface Callback {
         fun onResult(text: String)
