@@ -17,7 +17,35 @@ import androidx.core.content.ContextCompat
  * Permissions (CALL_PHONE / READ_SMS / READ_CONTACTS) are requested
  * when first used (Settings button); if denied, the answer is a plain
  * spoken message and nothing half-done happens.
+ *
+ * Play build (BuildConfig.PLAY_BUILD): the manifest declares neither
+ * READ_SMS nor CALL_PHONE (Play restricts READ_SMS to default SMS
+ * handlers, and calls here are dialer-only so CALL_PHONE was never
+ * needed). Nothing in this build requests or relies on them:
+ * [CallPermissions] leaves them out of the Settings request, and
+ * "read my messages" falls back to the notification listener, which
+ * already surfaces new texts as notifications.
  */
+/**
+ * Which permissions the Settings "Allow calls and messages" button
+ * asks for. Pure function of the build flavor so it is unit-testable:
+ * the Play build must never request a permission its manifest does
+ * not declare (READ_SMS / CALL_PHONE are stripped there), while the
+ * full build requests all three as before.
+ */
+object CallPermissions {
+    fun requested(playBuild: Boolean): List<String> =
+        if (playBuild) {
+            listOf(Manifest.permission.READ_CONTACTS)
+        } else {
+            listOf(
+                Manifest.permission.CALL_PHONE,
+                Manifest.permission.READ_SMS,
+                Manifest.permission.READ_CONTACTS
+            )
+        }
+}
+
 object CallText {
 
     fun hasContactsPermission(context: Context): Boolean =
@@ -117,6 +145,13 @@ object CallText {
     }
 
     fun unreadText(context: Context): String {
+        if (BuildConfig.PLAY_BUILD) {
+            // No READ_SMS in the Play build: read recent texts through
+            // the notification listener instead (new texts arrive as
+            // notifications). Graceful by construction — the listener
+            // path speaks its own plain message when access is off.
+            return NotificationReaderService.readAloudText(context)
+        }
         if (!hasSmsPermission(context)) {
             return "I need message permission to read your texts — allow it in Settings under \"Allow calls and messages\", then try again."
         }

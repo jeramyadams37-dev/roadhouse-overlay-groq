@@ -176,12 +176,11 @@ class SettingsActivity : AppCompatActivity() {
             )
         }
         findViewById<Button>(R.id.btn_call_permission).setOnClickListener {
+            // Play build asks only for what its manifest declares
+            // (READ_SMS / CALL_PHONE are stripped there); the full
+            // build requests all three. See CallPermissions.
             callPermissionLauncher.launch(
-                arrayOf(
-                    Manifest.permission.CALL_PHONE,
-                    Manifest.permission.READ_SMS,
-                    Manifest.permission.READ_CONTACTS
-                )
+                CallPermissions.requested(BuildConfig.PLAY_BUILD).toTypedArray()
             )
         }
         findViewById<Button>(R.id.btn_notification_access).setOnClickListener {

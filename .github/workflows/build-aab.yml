@@ -7,6 +7,10 @@ name: Build signed release AAB
 # the keystore step if the secret is missing. Signing credentials reach
 # Gradle only as environment variables (see the release signingConfig
 # in app/build.gradle.kts) and only inside this workflow.
+# Builds the "play" flavor only (bundlePlayRelease): its manifest
+# strips READ_SMS and CALL_PHONE per Play policy — see
+# app/src/play/AndroidManifest.xml. The "full" flavor (GitHub APK)
+# keeps both permissions.
 # Download the finished AAB from the run's Artifacts section and
 # upload it to Play Console.
 
@@ -50,16 +54,16 @@ jobs:
           OVERLAY_KEYSTORE_PASSWORD: ${{ secrets.OVERLAY_KEYSTORE_PASSWORD }}
           OVERLAY_KEY_ALIAS: ${{ secrets.OVERLAY_KEY_ALIAS }}
           OVERLAY_KEY_PASSWORD: ${{ secrets.OVERLAY_KEY_PASSWORD }}
-        run: ./gradlew bundleRelease --stacktrace
+        run: ./gradlew bundlePlayRelease --stacktrace
 
       - name: Verify AAB signature
         run: |
-          jarsigner -verify -verbose -certs app/build/outputs/bundle/release/app-release.aab > /dev/null
+          jarsigner -verify -verbose -certs app/build/outputs/bundle/playRelease/app-play-release.aab > /dev/null
           echo "AAB signature OK"
 
       - name: Upload release AAB
         uses: actions/upload-artifact@v4
         with:
           name: RoadHouse-Overlay-release-aab
-          path: app/build/outputs/bundle/release/app-release.aab
+          path: app/build/outputs/bundle/playRelease/app-play-release.aab
           if-no-files-found: error

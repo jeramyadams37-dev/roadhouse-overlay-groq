@@ -11,8 +11,8 @@ android {
         applicationId = "com.atothei.roadhouse.overlay.groq"
         minSdk = 26
         targetSdk = 36
-        versionCode = 21
-        versionName = "1.0.21"
+        versionCode = 22
+        versionName = "1.0.22"
         // Moto G 2025 is arm64; shipping one ABI keeps the sherpa-onnx
         // native libs from bloating the APK with x86/arm32 copies.
         ndk { abiFilters += listOf("arm64-v8a") }
@@ -62,6 +62,31 @@ android {
             // No applicationIdSuffix on purpose: the debug APK installs as
             // com.atothei.roadhouse.overlay.groq, alongside the Gemini build.
             versionNameSuffix = "-debug"
+        }
+    }
+
+    buildFeatures {
+        buildConfig = true
+    }
+
+    // Two distribution channels, same app. "full" is the GitHub/debug
+    // APK Jeramy sideloads — it keeps every permission and feature.
+    // "play" is the Play Store build: Play policy restricts READ_SMS to
+    // default SMS handlers and CALL_PHONE is never used (calls are
+    // ACTION_DIAL only), so src/play/AndroidManifest.xml strips both
+    // from the play variant's merged manifest. Code checks
+    // BuildConfig.PLAY_BUILD so the play build never asks for or relies
+    // on a permission it does not declare.
+    flavorDimensions += "channel"
+    productFlavors {
+        create("full") {
+            dimension = "channel"
+            buildConfigField("boolean", "PLAY_BUILD", "false")
+        }
+        create("play") {
+            dimension = "channel"
+            applicationId = "com.atothei.roadhouse.overlay"
+            buildConfigField("boolean", "PLAY_BUILD", "true")
         }
     }
 
