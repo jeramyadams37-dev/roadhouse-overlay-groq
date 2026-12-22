@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.View
 import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
@@ -31,7 +32,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var statusMic: TextView
     private lateinit var statusKey: TextView
     private lateinit var statusService: TextView
+    private lateinit var setupButton: Button
     private var fallbackToastShown = false
+    private var wizardAutoLaunchTried = false
 
     private val permissionsLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -53,6 +56,10 @@ class MainActivity : AppCompatActivity() {
         statusMic = findViewById(R.id.status_mic)
         statusKey = findViewById(R.id.status_key)
         statusService = findViewById(R.id.status_service)
+        setupButton = findViewById(R.id.btn_setup)
+        setupButton.setOnClickListener {
+            startActivity(Intent(this, SetupActivity::class.java))
+        }
 
         findViewById<Button>(R.id.btn_overlay_permission).setOnClickListener {
             requestOverlayPermission()
@@ -133,6 +140,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<Button>(R.id.btn_start_overlay).isEnabled = overlayOk
+        refreshSetupEntry()
         if (!fallbackToastShown && Prefs.isEncryptedFallback(this)) {
             fallbackToastShown = true
             Toast.makeText(
@@ -140,6 +148,36 @@ class MainActivity : AppCompatActivity() {
                 "Note: encrypted storage is unavailable on this device, so settings are stored unencrypted.",
                 Toast.LENGTH_LONG
             ).show()
+        }
+    }
+
+    /**
+     * Setup wizard (v20) entry point: while setup is unfinished, the
+     * main screen carries a "Setup: X of Y done" button into the
+     * wizard; once complete it disappears for good. On a genuinely
+     * first run the wizard also auto-opens once — after the tutorial,
+     * never instead of it — and existing users who finished the old
+     * flow (or already have everything granted) never see either.
+     */
+    private fun refreshSetupEntry() {
+        val detected = SetupChecks.detectedSteps(this)
+        val skipped = Prefs.getSetupSkippedSteps(this)
+        val legacyDone = Prefs.isOnboardingDone(this)
+        val showEntry = SetupState.shouldShowEntryPoint(
+            Prefs.isSetupWizardDone(this), legacyDone, detected, skipped
+        )
+        setupButton.visibility = if (showEntry) View.VISIBLE else View.GONE
+        if (showEntry) {
+            setupButton.text = "Setup: ${SetupState.doneCount(detected, skipped)} of " +
+                "${SetupState.totalCount()} done — tap to continue"
+        }
+        if (!wizardAutoLaunchTried && Prefs.isTutorialSeen(this) &&
+            SetupState.shouldAutoLaunch(
+                Prefs.isSetupWizardLaunched(this), legacyDone, detected, skipped
+            )
+        ) {
+            wizardAutoLaunchTried = true
+            startActivity(Intent(this, SetupActivity::class.java))
         }
     }
 

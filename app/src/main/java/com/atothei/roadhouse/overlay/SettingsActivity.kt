@@ -9,6 +9,7 @@ import android.widget.RadioGroup
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.LinearLayout
+import android.view.View
 import android.widget.Toast
 import android.Manifest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -73,6 +74,10 @@ class SettingsActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_settings)
+
+        findViewById<Button>(R.id.btn_setup_wizard).setOnClickListener {
+            startActivity(Intent(this, SetupActivity::class.java))
+        }
 
         keyInput = findViewById(R.id.input_api_key)
         floorInput = findViewById(R.id.input_floor)
@@ -186,6 +191,24 @@ class SettingsActivity : AppCompatActivity() {
                 "Find RoadHouse Overlay Groq in the list and turn it on to hear notifications read aloud.",
                 Toast.LENGTH_LONG
             ).show()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Setup wizard (v20) entry point: visible only while setup is
+        // unfinished for this driver; gone for good once complete.
+        val btn = findViewById<Button>(R.id.btn_setup_wizard)
+        val detected = SetupChecks.detectedSteps(this)
+        val skipped = Prefs.getSetupSkippedSteps(this)
+        val show = SetupState.shouldShowEntryPoint(
+            Prefs.isSetupWizardDone(this), Prefs.isOnboardingDone(this),
+            detected, skipped
+        )
+        btn.visibility = if (show) View.VISIBLE else View.GONE
+        if (show) {
+            btn.text = "Finish setup — ${SetupState.doneCount(detected, skipped)} of " +
+                "${SetupState.totalCount()} done"
         }
     }
 

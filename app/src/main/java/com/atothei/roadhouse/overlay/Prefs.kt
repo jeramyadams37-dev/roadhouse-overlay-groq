@@ -41,6 +41,9 @@ object Prefs {
     private const val KEY_BUBBLE_X = "bubble_x"
     private const val KEY_BUBBLE_Y = "bubble_y"
     private const val KEY_TUTORIAL_SEEN = "tutorial_seen"
+    private const val KEY_SETUP_SKIPPED = "setup_skipped_steps"
+    private const val KEY_SETUP_DONE = "setup_wizard_done"
+    private const val KEY_SETUP_LAUNCHED = "setup_wizard_launched"
     private const val KEY_WEEKLY_GOAL = "weekly_goal"
     private const val KEY_COST_PER_MILE = "cost_per_mile"
     private const val KEY_TRIP_DETECTION = "trip_detection"
@@ -305,6 +308,40 @@ object Prefs {
 
     fun setOverlaySize(context: Context, size: String) {
         prefs(context).edit().putString(KEY_SIZE, size).apply()
+    }
+
+    /** Setup wizard (v20): steps the driver explicitly put off. Stored
+     *  as enum names; unknown names are ignored on read. */
+    fun getSetupSkippedSteps(context: Context): Set<SetupStep> {
+        val raw = prefs(context).getStringSet(KEY_SETUP_SKIPPED, emptySet())
+            ?: emptySet()
+        return raw.mapNotNull {
+            runCatching { SetupStep.valueOf(it) }.getOrNull()
+        }.toSet()
+    }
+
+    fun setSetupStepSkipped(context: Context, step: SetupStep) {
+        val raw = (prefs(context).getStringSet(KEY_SETUP_SKIPPED, emptySet())
+            ?: emptySet()).toMutableSet()
+        raw += step.name
+        prefs(context).edit().putStringSet(KEY_SETUP_SKIPPED, raw).apply()
+    }
+
+    /** True once the setup wizard reached its completion page. */
+    fun isSetupWizardDone(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_SETUP_DONE, false)
+
+    fun setSetupWizardDone(context: Context) {
+        prefs(context).edit().putBoolean(KEY_SETUP_DONE, true).apply()
+    }
+
+    /** True once the setup wizard has been opened at least once, so
+     *  MainActivity auto-opens it only on a genuinely first run. */
+    fun isSetupWizardLaunched(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_SETUP_LAUNCHED, false)
+
+    fun setSetupWizardLaunched(context: Context) {
+        prefs(context).edit().putBoolean(KEY_SETUP_LAUNCHED, true).apply()
     }
 
     fun isOnboardingDone(context: Context): Boolean =
