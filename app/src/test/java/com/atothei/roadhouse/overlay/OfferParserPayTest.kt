@@ -72,6 +72,67 @@ class OfferParserPayTest {
         eq(18.0, r.breakdown.base); eq(35.0, r.pay); assertEquals(Verdict.TAKE, r.verdict)
     }
 
+    @Test fun sparkCardValueFirstLayout() {
+        // Real Spark offer card (Dec 22, Sam's Club): the headline
+        // total is a bare amount on its own line over "Total
+        // includes", and the parts print value-first ("$3 estimated
+        // tip"). The bug read the $3 tip as the whole pay.
+        val screen = """
+            Offers
+            ${'$'}26.48
+            Total includes
+            ${'$'}3 estimated tip
+            1 point
+            ${'$'}5 incentive
+            3 stops • 3.2 miles • 48 mins
+            ASAP (arrive within 25 mins) • Shopping
+            Sam's Club #8215.
+            2 drop-offs
+            Shopping
+            Alcohol
+        """.trimIndent()
+        val r = OfferParser.check(screen, 2.0)
+        eq(26.48, r.pay) // NOT 3.00 — the tip is not the total
+        eq(3.0, r.breakdown.tip); eq(5.0, r.breakdown.incentive)
+        eq(26.48, r.breakdown.grandTotal)
+        eq(26.48 / 3.2, r.perMile)
+        assertEquals(Verdict.TAKE, r.verdict)
+        val spoken = OfferParser.speakText(r, "Spark")
+        assertTrue(spoken, spoken.contains("tip ${'$'}3.00"))
+        assertTrue(spoken, spoken.contains("incentive ${'$'}5.00"))
+        assertTrue(spoken, spoken.contains("Grand total ${'$'}26.48"))
+    }
+
+    @Test fun sparkCardValueFirstLongHaul() {
+        // Real Spark offer card (Dec 22, Walmart Springfield).
+        val screen = """
+            ${'$'}47.86
+            Total includes
+            ${'$'}4.72 estimated tip
+            2 points
+            ${'$'}5 incentive
+            2 stops • 22.5 miles • 1 hr, 11 mins
+            ASAP (arrive within 25 mins) • Shopping
+            Walmart SPRINGFIELD #1602
+            1 drop-off
+            Shopping
+            40-50 lb item
+            Bulky item
+        """.trimIndent()
+        val r = OfferParser.check(screen, 2.0)
+        eq(47.86, r.pay) // NOT 4.72 — the tip is not the total
+        eq(4.72, r.breakdown.tip); eq(5.0, r.breakdown.incentive)
+        eq(47.86, r.breakdown.grandTotal)
+        eq(47.86 / 22.5, r.perMile)
+    }
+
+    @Test fun parsePayNeverReturnsTheTip() {
+        // Fallback path: even with no breakdown recognised, the
+        // "estimated" in "estimated tip" must not crown the tip.
+        val screen = "${'$'}26.48\nTotal includes\n${'$'}3 estimated tip\n${'$'}5 incentive\n3.2 miles"
+        eq(26.48, OfferParser.parsePay(screen))
+    }
+
     @Test fun promoLineIgnored() {
         val screen = "Earn up to ${'$'}100 today\nTotal pay ${'$'}12.00\n6 miles"
         val r = OfferParser.check(screen, 2.0)

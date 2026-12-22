@@ -486,6 +486,23 @@ object OfferParser {
                 continue
             }
             amountOn(afterLabel)?.let { return it }
+            // Value-first layout (Spark offer cards, Dec 22): "$3
+            // estimated tip", "$5 incentive" — the amount LEADS the
+            // line and the label follows it, so there is nothing after
+            // the label to take. Accept the amount only when it starts
+            // the line and ends before the label begins, so a combined
+            // row ("Base pay $18.00 Tip $12.00") can't hand the base
+            // figure to the tip label. Never on "includes" headline
+            // rows — those keep the restrictIncludes rule above.
+            if (!Regex("""\binclud\w*\b""", RegexOption.IGNORE_CASE).containsMatchIn(line)) {
+                val lead = Regex(
+                    """^\s*\$(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)"""
+                ).find(line)
+                if (lead != null && lead.range.last < m.range.first) {
+                    val v = lead.groupValues[1].replace(",", "").toDoubleOrNull()
+                    if (v != null && v > 0.0 && v <= 500.0) return v
+                }
+            }
             // Stacked value must be the ORIGINAL next line. Filtering
             // lines first (old total search) glued a label to a later
             // component amount and invented a total.
@@ -569,6 +586,32 @@ object OfferParser {
                 }
             }
         }
+        // Spark offer cards (Dec 22): the headline total is a bare
+        // amount on its own line ("$26.48" printed over a separate
+        // "Total includes" line) — no label carries an amount, so the
+        // labelled total search above finds nothing, and the parts
+        // alone would sum to a fake grand total ($8.00 of a $26.48
+        // offer). When parts exist but no total was labelled, a
+        // larger amount on a non-component line is that printed
+        // headline: it wins as the total, and the unitemised
+        // difference stays "plus other pay" in the announcement.
+        if (total == null) {
+            val partSum = listOfNotNull(base, tip, incentive).sum()
+            if (partSum > 0.0) {
+                val headlineAmt = lines
+                    .filter { line ->
+                        !line.contains("up to", ignoreCase = true) &&
+                            !line.contains("was", ignoreCase = true) &&
+                            !isOrderValueLine(line) &&
+                            !baseLabelRegex.containsMatchIn(line) &&
+                            !tipLabelRegex.containsMatchIn(line) &&
+                            !incentiveLabelRegex.containsMatchIn(line)
+                    }
+                    .mapNotNull { amountOn(it) }
+                    .maxOrNull()
+                if (headlineAmt != null && headlineAmt > partSum + 0.51) total = headlineAmt
+            }
+        }
         val parts = listOfNotNull(base, tip, incentive)
         val sum = if (parts.isEmpty()) null else parts.sum()
         return when {
@@ -603,7 +646,15 @@ object OfferParser {
                 val v = m.groupValues[1].replace(",", "").toDoubleOrNull() ?: continue
                 if (v <= 0.0 || v > 500.0) continue
                 all.add(v)
-                if (payLabelRegex.containsMatchIn(line)) labeled.add(v)
+                // A component line is not a total line: Spark's
+                // "$3 estimated tip" matches "estimated" and used to
+                // win the labelled set outright, so the fallback read
+                // the tip as the whole pay (Dec 22). Tip/incentive
+                // lines count toward "all" only, never "labeled".
+                if (payLabelRegex.containsMatchIn(line) &&
+                    !tipLabelRegex.containsMatchIn(line) &&
+                    !incentiveLabelRegex.containsMatchIn(line)
+                ) labeled.add(v)
             }
         }
         return labeled.maxOrNull() ?: all.maxOrNull()
