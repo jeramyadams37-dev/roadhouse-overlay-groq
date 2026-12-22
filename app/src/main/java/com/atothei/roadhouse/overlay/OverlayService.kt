@@ -89,6 +89,10 @@ class OverlayService : Service(), VoiceManager.Listener, VoiceCommandHandler.Out
             it.initTts()
         }
         commands = VoiceCommandHandler(this).also { it.output = this }
+        // Ask questions can cover the driver's own logged data, not just
+        // the current screen (v1.0.19): GroqClient pulls this digest when
+        // a question is asked. Computed on-device; see DriverDataDigest.
+        GroqClient.dataContextProvider = { DriverDataDigest.forAsk(this) }
         // Opt-in "speak new offers" watch: the accessibility service calls
         // back here when a fresh offer appears; we speak it (local math
         // only — never a model call) and remember the check so "took it"

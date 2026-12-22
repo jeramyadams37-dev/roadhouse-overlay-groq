@@ -37,7 +37,9 @@ object GroqClient {
         "Never invent details the screen does not show. The app computes the dollars-per-mile " +
         "verdict separately, so do not recommend accepting or declining an offer — just report what " +
         "the screen says. If the answer is neither on the screen nor in the knowledge card " +
-        "below, say so plainly." + "\n\n" + KNOWLEDGE_CARD
+        "below, say so plainly. The prompt may also include the driver's own logged data, " +
+        "computed on the phone: answer questions about their earnings, miles and deliveries " +
+        "from that data when the screen does not cover them." + "\n\n" + KNOWLEDGE_CARD
 
 
     /**
@@ -50,6 +52,13 @@ object GroqClient {
      * answers grounded in these facts — and ONLY these facts plus the
      * screen. Keep it tight: it is prompt context on every request.
      */
+    /**
+     * Supplies the driver's own-data digest for ask() when the caller did
+     * not pass one. Set once by OverlayService.onCreate; kept as a hook so
+     * GroqClient stays free of Android/Context dependencies.
+     */
+    var dataContextProvider: (() -> String)? = null
+
     const val KNOWLEDGE_CARD = "KNOWLEDGE CARD - the products on this phone. Answer questions " +
         "about them from this card, even when the screen does not mention them. " +
         "AtotheI is Jeramy Adams's brand: apps built for gig, delivery, rideshare, courier and " +
@@ -117,7 +126,7 @@ object GroqClient {
      * through so the model knows what kind of screen it is looking at;
      * blank for callers with no screen (key test).
      */
-    fun ask(apiKey: String, userPrompt: String, screenText: String, callback: Callback, appName: String = "") {
+    fun ask(apiKey: String, userPrompt: String, screenText: String, callback: Callback, appName: String = "", dataContext: String = "") {
         Thread {
             try {
                 val prompt = buildString {
@@ -125,6 +134,11 @@ object GroqClient {
                     if (appName.isNotBlank()) append(" (app: $appName)")
                     append(":\n")
                     append(screenText.take(8000))
+                    val ctx = dataContext.ifBlank { try { dataContextProvider?.invoke() ?: "" } catch (e: Exception) { "" } }
+                    if (ctx.isNotBlank()) {
+                        append("\n\n")
+                        append(ctx.take(3000))
+                    }
                     append("\n\nDriver question: ")
                     append(userPrompt)
                 }
